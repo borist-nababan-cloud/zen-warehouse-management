@@ -342,12 +342,28 @@ export function TrFaultsPage() {
                         ? 'Tidak ada terapis aktif'
                         : '-- Pilih Terapis --'}
                   </option>
-                  {therapists.map((t) => (
-                    <option key={t.kodekaryawan} value={t.kodekaryawan}>
-                      {t.namakaryawan} ({t.kodekaryawan} - {t.departemen})
-                    </option>
-                  ))}
+                  {therapists.map((t) => {
+                    const dualTag = t.primary_kodekaryawan
+                      ? ` • Alias → ${t.primary_kodekaryawan}`
+                      : t.linked_aliases && t.linked_aliases.length > 0
+                        ? ' • Utama'
+                        : '';
+                    return (
+                      <option key={t.kodekaryawan} value={t.kodekaryawan}>
+                        {t.namakaryawan} ({t.kodekaryawan} - {t.departemen}{dualTag})
+                      </option>
+                    );
+                  })}
                 </select>
+                {selectedTherapist &&
+                  (selectedTherapist.primary_kodekaryawan ||
+                    (selectedTherapist.linked_aliases && selectedTherapist.linked_aliases.length > 0)) && (
+                    <div className="mt-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 dark:border-indigo-800 dark:bg-indigo-950/30 px-2.5 py-1.5 text-[11px] text-indigo-900 dark:text-indigo-200">
+                      Terapis dual-kompetensi (Opsi F1): Kesalahan akan dicatat khusus pada kompetensi{' '}
+                      <strong>{selectedTherapist.departemen}</strong> (<code>{selectedTherapist.kodekaryawan}</code>).
+                      Pastikan departemen sesuai dengan sesi layanan saat kejadian.
+                    </div>
+                  )}
               </div>
             </div>
 

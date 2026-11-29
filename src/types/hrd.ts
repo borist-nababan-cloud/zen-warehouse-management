@@ -98,6 +98,13 @@ export interface HrdReportTrDetail {
   created_at: string;
 }
 
+export interface HrdLinkedAliasSummary {
+  kodekaryawan: string;
+  idkaryawan?: string | null;
+  namakaryawan?: string | null;
+  departemen?: string | null;
+}
+
 export interface HrdEmployeeSimple {
   kodekaryawan: string;
   idkaryawan?: string | null;
@@ -107,6 +114,11 @@ export interface HrdEmployeeSimple {
   active?: string | null;
   foto_url?: string | null;
   isadmin?: string | null;
+  primary_kodekaryawan?: string | null;
+  primary_namakaryawan?: string | null;
+  primary_departemen?: string | null;
+  primary_foto_url?: string | null;
+  linked_aliases?: HrdLinkedAliasSummary[];
 }
 
 export interface CreateHrdReportTrPayload {
@@ -309,14 +321,24 @@ export interface HrdKaryawanInfo {
   active: 'Y' | 'N' | string;
   foto_url?: string | null;
   isadmin?: string | null;
+  primary_kodekaryawan?: string | null;
   created_at?: string;
   updated_at?: string;
   created_by?: string | null;
-  // Join
+  // Join & dual-competency metadata
   master_outlet?: {
     kode_outlet: string;
     name_outlet: string;
   } | null;
+  primary_info?: {
+    kodekaryawan: string;
+    idkaryawan?: string | null;
+    namakaryawan?: string | null;
+    departemen?: string | null;
+    foto_url?: string | null;
+  } | null;
+  linked_aliases?: HrdLinkedAliasSummary[];
+  effective_foto_url?: string | null;
 }
 
 export interface KaryawanListParams {

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { enrichTherapistsDualLinks } from '@/services/karyawanService';
 import {
   HrdMasterFault,
   HrdKpiMasterFault,
@@ -391,14 +392,14 @@ export const hrdFaultService = {
   async getTherapistsByOutlet(kodeOutlet: string): Promise<HrdEmployeeSimple[]> {
     const { data, error } = await supabase
       .from('ot_hrd_karyawan_info')
-      .select('kodekaryawan, idkaryawan, namakaryawan, kode_outlet, departemen, active, foto_url, isadmin')
+      .select('kodekaryawan, idkaryawan, namakaryawan, kode_outlet, departemen, active, foto_url, isadmin, primary_kodekaryawan')
       .eq('kode_outlet', kodeOutlet)
       .in('departemen', ['TR', 'TB'])
       .eq('active', 'Y')
       .order('namakaryawan', { ascending: true });
 
     if (error) throw error;
-    return (data || []) as HrdEmployeeSimple[];
+    return enrichTherapistsDualLinks((data || []) as HrdEmployeeSimple[]);
   },
 
   // Helper to fetch active non-TR/TB employees in an outlet (optionally filtered by isadmin = 'Y')

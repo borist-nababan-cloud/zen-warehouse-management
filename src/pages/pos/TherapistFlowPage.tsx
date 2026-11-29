@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import {
@@ -12,10 +12,13 @@ import {
   Info,
   Lock,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   Store,
   Timer,
   Users,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { DashboardLayout } from '@/components/layout/Sidebar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,9 +27,11 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -53,12 +58,15 @@ import {
   type TherapistFlowRow,
 } from '@/services/therapistFlowService'
 import type { MasterOutlet } from '@/types/database'
+import { HourlyFlowTimeline } from './HourlyFlowTimeline'
 
-type FlowTabValue = 'today_guest' | 'yesterday_flow' | 'today_hour'
+type FlowTabValue = 'today_guest' | 'today_hour' | 'yesterday_flow'
 type DeptSubTabValue = 'BM' | 'RF'
 
 const MULTI_OUTLET_ROLES = [5, 8, 13, 16, 20]
 const LOCKED_OUTLET_ROLES = [6, 11, 14, 15, 19]
+const SETTINGS_MANAGE_ROLES = [5, 8, 14, 20]
+const SETTINGS_GLOBAL_ROLES = [5, 8, 20]
 const AUTO_REFRESH_INTERVAL_SEC = 60
 const GUEST_COLUMNS = [0, 1, 2, 3, 4] as const
 
@@ -132,18 +140,151 @@ const NEUTRAL_GROUP_STYLE: GroupPaletteStyle = {
     'bg-zen-linen text-zen-charcoal border-zen-border dark:bg-zen-stone dark:text-zen-charcoal',
 }
 
-function getGroupPaletteStyle(ngroup: string | null | undefined): GroupPaletteStyle {
-  const cleaned = (ngroup || '').trim()
-  if (!cleaned) return NEUTRAL_GROUP_STYLE
-  const parsed = Number.parseInt(cleaned, 10)
-  if (Number.isFinite(parsed) && parsed > 0) {
-    return GROUP_PASTEL_PALETTE[(parsed - 1) % GROUP_PASTEL_PALETTE.length]
+function buildShiftPaletteMap(rows: TherapistFlowRow[]): Map<string, GroupPaletteStyle> {
+  const paletteMap = new Map<string, GroupPaletteStyle>()
+  let paletteIndex = 0
+  for (const row of rows) {
+    const key = (row.shift_group_key || '').trim()
+    if (!key || key === 'INACTIVE' || paletteMap.has(key)) continue
+    paletteMap.set(key, GROUP_PASTEL_PALETTE[paletteIndex % GROUP_PASTEL_PALETTE.length])
+    paletteIndex += 1
   }
-  let hash = 0
-  for (let i = 0; i < cleaned.length; i += 1) {
-    hash = (hash * 31 + cleaned.charCodeAt(i)) % 1000
+  return paletteMap
+}
+
+function getRowShiftPaletteStyle(
+  row: TherapistFlowRow,
+  paletteMap: Map<string, GroupPaletteStyle>
+): GroupPaletteStyle {
+  const key = (row.shift_group_key || '').trim()
+  if (!key || key === 'INACTIVE') return NEUTRAL_GROUP_STYLE
+  return paletteMap.get(key) ?? NEUTRAL_GROUP_STYLE
+}
+
+function getLeaveShortLabel(row: TherapistFlowRow): string {
+  if (row.leave_type === 'CUTI') return 'Cuti'
+  const tag = (row.leave_tag || '').toUpperCase().trim()
+  switch (tag) {
+    case 'S':
+      return 'Sakit'
+    case 'IT':
+      return 'Ijin Tdk Masuk'
+    case 'IP':
+      return 'Ijin Pulang'
+    case 'IM':
+      return 'Ijin Masuk'
+    case 'IK':
+      return 'Ijin Keluar'
+    case 'IB':
+      return 'Ijin Tdk Absen'
+    default:
+      return row.leave_label || 'Ijin'
   }
-  return GROUP_PASTEL_PALETTE[Math.abs(hash) % GROUP_PASTEL_PALETTE.length]
+}
+
+function getLeaveBadgeClass(row: TherapistFlowRow): string {
+  if (row.leave_type === 'CUTI') {
+    return 'bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950/70 dark:text-purple-200 dark:border-purple-700'
+  }
+  const tag = (row.leave_tag || '').toUpperCase().trim()
+  if (tag === 'IP' || tag === 'IM' || tag === 'IK') {
+    return 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700'
+  }
+  return 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700'
+}
+
+function buildScheduleTooltip(row: TherapistFlowRow): string {
+  const parts: string[] = []
+  if (row.jadwal_status === 'SCHEDULED') {
+    parts.push(
+      `Jadwal: ${row.jadwal_shift_name || '-'} (${row.jadwal_jmasuk_wib || '-'}–${row.jadwal_jkeluar_wib || '-'})`
+    )
+  } else if (row.jadwal_status === 'OFF') {
+    parts.push(
+      row.is_nearest_jmasuk && row.effective_jmasuk_wib
+        ? `Jadwal: OFF (masuk/absen, dikelompokkan ke shift ≈ ${row.effective_jmasuk_wib})`
+        : 'Jadwal: OFF / Libur'
+    )
+  } else {
+    parts.push(
+      row.is_nearest_jmasuk && row.effective_jmasuk_wib
+        ? `No Jadwal (dikelompokkan ke shift terdekat ≈ ${row.effective_jmasuk_wib} dari absen ${row.fp_in_wib || '-'})`
+        : 'Belum ada jadwal harian'
+    )
+  }
+  if (row.leave_type) {
+    const leaveDesc = row.leave_label || row.leave_type
+    parts.push(row.leave_note ? `${leaveDesc}: ${row.leave_note}` : leaveDesc)
+  }
+  return parts.join(' • ')
+}
+
+function ScheduleCell({
+  row,
+  groupStyle,
+  compact = true,
+}: {
+  row: TherapistFlowRow
+  groupStyle: GroupPaletteStyle
+  compact?: boolean
+}) {
+  const status = row.jadwal_status || 'NO_JADWAL'
+  const tooltip = buildScheduleTooltip(row)
+  const isActiveBucket = (row.sort_bucket ?? 0) === 0
+  const shiftBadgeClass = isActiveBucket ? groupStyle.badgeClass : NEUTRAL_GROUP_STYLE.badgeClass
+
+  return (
+    <div
+      className={`flex flex-col ${compact ? 'items-center text-center' : 'items-start text-left'} gap-0.5`}
+      title={tooltip}
+    >
+      {status === 'SCHEDULED' ? (
+        <>
+          <span
+            className={`inline-flex items-center justify-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold leading-tight max-w-[112px] truncate ${shiftBadgeClass}`}
+          >
+            {row.jadwal_shift_name || '-'}
+          </span>
+          <span className="font-mono text-xs font-extrabold leading-none text-zen-charcoal">
+            {row.jadwal_jmasuk_wib || '-'}
+          </span>
+        </>
+      ) : status === 'OFF' ? (
+        <>
+          <span className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-slate-100/90 px-2 py-0.5 text-[10px] font-bold leading-tight text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 whitespace-nowrap">
+            OFF
+          </span>
+          {row.is_nearest_jmasuk && row.effective_jmasuk_wib && (
+            <span className="font-mono text-[10px] font-semibold leading-none text-zen-moss dark:text-zen-matcha">
+              ≈ {row.effective_jmasuk_wib}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="inline-flex items-center justify-center rounded-md border border-dashed border-zen-border bg-white/80 dark:bg-zen-stone/70 px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-zen-charcoal/70 whitespace-nowrap">
+            No Jadwal
+          </span>
+          {row.is_nearest_jmasuk && row.effective_jmasuk_wib && (
+            <span className="font-mono text-[10px] font-semibold leading-none text-zen-moss dark:text-zen-matcha">
+              ≈ {row.effective_jmasuk_wib}
+            </span>
+          )}
+        </>
+      )}
+
+      {row.leave_type && (
+        <span
+          className={`inline-flex items-center justify-center rounded-full border px-1.5 py-0 text-[9px] font-bold leading-tight whitespace-nowrap ${getLeaveBadgeClass(
+            row
+          )}`}
+          title={`${row.leave_label || row.leave_type}${row.leave_note ? `: ${row.leave_note}` : ''}`}
+        >
+          {getLeaveShortLabel(row)}
+        </span>
+      )}
+    </div>
+  )
 }
 
 function getYesterdayWibDate(todayWib: string): string {
@@ -163,12 +304,80 @@ function formatDateIndonesian(dateStr: string): string {
   }
 }
 
-function formatTimeRange(startTime?: string | null, endTime?: string | null): string {
-  const start = startTime ? startTime.slice(0, 5) : ''
-  const end = endTime ? endTime.slice(0, 5) : ''
-  if (start && end && start !== end) return `${start}–${end}`
-  if (start) return start
-  return '-'
+function GuestTimeRangeLabel({
+  guest,
+  endTimeClass,
+  large = false,
+}: {
+  guest: TherapistFlowGuest
+  endTimeClass: string
+  large?: boolean
+}) {
+  const start = guest.start_time ? guest.start_time.slice(0, 5) : ''
+  const displayEnd = (guest.adjusted_end_time || guest.end_time || '').slice(0, 5)
+
+  if (!start && !displayEnd) {
+    return <span className="font-mono text-[10px] text-zen-charcoal/60">-</span>
+  }
+
+  if (!displayEnd || displayEnd === start) {
+    return (
+      <span
+        className={`inline-flex items-baseline shrink-0 whitespace-nowrap font-mono ${
+          large ? 'text-xs font-semibold' : 'text-[10.5px] font-semibold'
+        } text-zen-charcoal`}
+      >
+        {start || displayEnd}
+      </span>
+    )
+  }
+
+  return (
+    <span className="inline-flex items-baseline gap-0.5 shrink-0 whitespace-nowrap font-mono">
+      <span
+        className={
+          large
+            ? 'text-xs font-medium text-zen-charcoal/70'
+            : 'text-[10px] font-medium text-zen-charcoal/70'
+        }
+      >
+        {start ? `${start}–` : ''}
+      </span>
+      <span
+        className={`${
+          large ? 'text-sm font-extrabold' : 'text-xs font-extrabold'
+        } tracking-tight leading-none ${endTimeClass}`}
+      >
+        {displayEnd}
+      </span>
+    </span>
+  )
+}
+
+function buildGuestCardTooltip(guest: TherapistFlowGuest): string {
+  const parts: string[] = []
+  const origStart = guest.start_time ? guest.start_time.slice(0, 5) : ''
+  const origEnd = guest.end_time ? guest.end_time.slice(0, 5) : ''
+  const adjEnd = (guest.adjusted_end_time || guest.end_time || '').slice(0, 5)
+  const extraMin = guest.extra_minutes ?? 0
+
+  if (origStart && origEnd) {
+    if (extraMin > 0 && adjEnd) {
+      parts.push(
+        `Treatment: ${origStart}–${origEnd} • Estimasi siap (+${extraMin} mnt ${guest.typejasa || ''}): ${adjEnd}`
+      )
+    } else {
+      parts.push(`Treatment: ${origStart}–${origEnd}`)
+    }
+  }
+
+  if (guest.is_cross_dept && guest.guest_service_label) {
+    parts.push(
+      `Dual Kompetensi • Tamu ${guest.guest_service_label} (${guest.guest_kodekaryawan || '-'})`
+    )
+  }
+
+  return parts.join(' • ')
 }
 
 function formatRoomLabel(roomId: string | null | undefined, kodeOutlet: string): string {
@@ -192,37 +401,71 @@ function getSourceShortLabel(master: TherapistFlowMaster): string {
   }
 }
 
-function getGuestStatusMeta(statusTrans?: string | null): {
+function getGuestStatusMeta(
+  statusTrans?: string | null,
+  isCrossDept = false
+): {
   label: string
   badgeClass: string
   cardClass: string
+  endTimeClass: string
 } {
   const upper = (statusTrans || '').toUpperCase().trim()
   if (upper === 'STARTED') {
-    return {
-      label: 'Berlangsung',
-      badgeClass:
-        'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-700',
-      cardClass:
-        'border-amber-300 bg-amber-50/95 hover:bg-amber-100 dark:border-amber-700/90 dark:bg-amber-950/60 dark:hover:bg-amber-950/80',
-    }
+    return isCrossDept
+      ? {
+          label: 'Berlangsung',
+          badgeClass:
+            'bg-indigo-200/90 text-indigo-950 border-indigo-400 dark:bg-indigo-900 dark:text-indigo-100 dark:border-indigo-600',
+          cardClass:
+            'border-indigo-400 border-dashed bg-indigo-100/90 hover:bg-indigo-100 dark:border-indigo-500 dark:bg-indigo-950/75 dark:hover:bg-indigo-950/90',
+          endTimeClass: 'text-indigo-950 dark:text-indigo-100',
+        }
+      : {
+          label: 'Berlangsung',
+          badgeClass:
+            'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-700',
+          cardClass:
+            'border-amber-300 bg-amber-50/95 hover:bg-amber-100 dark:border-amber-700/90 dark:bg-amber-950/60 dark:hover:bg-amber-950/80',
+          endTimeClass: 'text-amber-950 dark:text-amber-100',
+        }
   }
   if (upper === 'PAID') {
-    return {
-      label: 'Selesai',
-      badgeClass:
-        'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
-      cardClass:
-        'border-zen-border bg-white/90 hover:bg-white dark:border-zen-border dark:bg-zen-paper/90 dark:hover:bg-zen-paper',
-    }
+    return isCrossDept
+      ? {
+          label: 'Selesai',
+          badgeClass:
+            'bg-indigo-100 text-indigo-900 border-indigo-300 dark:bg-indigo-950/80 dark:text-indigo-200 dark:border-indigo-700',
+          cardClass:
+            'border-indigo-300 border-dashed bg-indigo-50/90 hover:bg-indigo-100/75 dark:border-indigo-700/90 dark:bg-indigo-950/45 dark:hover:bg-indigo-950/65',
+          endTimeClass: 'text-indigo-900 dark:text-indigo-200',
+        }
+      : {
+          label: 'Selesai',
+          badgeClass:
+            'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
+          cardClass:
+            'border-zen-border bg-white/90 hover:bg-white dark:border-zen-border dark:bg-zen-paper/90 dark:hover:bg-zen-paper',
+          endTimeClass: 'text-zen-moss dark:text-zen-matcha',
+        }
   }
-  return {
-    label: upper || 'Lainnya',
-    badgeClass:
-      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
-    cardClass:
-      'border-zen-border bg-white/90 hover:bg-white dark:border-zen-border dark:bg-zen-paper/90 dark:hover:bg-zen-paper',
-  }
+  return isCrossDept
+    ? {
+        label: upper || 'Lainnya',
+        badgeClass:
+          'bg-indigo-100 text-indigo-900 border-indigo-300 dark:bg-indigo-950/80 dark:text-indigo-200 dark:border-indigo-700',
+        cardClass:
+          'border-indigo-300 border-dashed bg-indigo-50/90 hover:bg-indigo-100/75 dark:border-indigo-700/90 dark:bg-indigo-950/45 dark:hover:bg-indigo-950/65',
+        endTimeClass: 'text-indigo-900 dark:text-indigo-200',
+      }
+    : {
+        label: upper || 'Lainnya',
+        badgeClass:
+          'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+        cardClass:
+          'border-zen-border bg-white/90 hover:bg-white dark:border-zen-border dark:bg-zen-paper/90 dark:hover:bg-zen-paper',
+        endTimeClass: 'text-zen-moss dark:text-zen-matcha',
+      }
 }
 
 function AttendanceBadge({ row, compact = false }: { row: TherapistFlowRow; compact?: boolean }) {
@@ -278,6 +521,8 @@ function FlowTable({
   isLoading,
   onSelectTherapist,
 }: FlowTableProps) {
+  const shiftPaletteMap = useMemo(() => buildShiftPaletteMap(rows), [rows])
+
   return (
     <div className="overflow-x-auto">
       <Table>
@@ -286,28 +531,28 @@ function FlowTable({
             <TableHead className="sticky left-0 z-10 h-9 bg-zen-linen dark:bg-zen-stone py-1.5 font-bold text-xs text-zen-charcoal min-w-[190px] shadow-[1px_0_0_0_var(--color-zen-border)]">
               Terapis
             </TableHead>
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center min-w-[112px] w-[124px]">
+              Jadwal
+            </TableHead>
             <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[96px]">
               Absen
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[72px]">
-              Group
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
+              No. Urut
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[72px]">
-              Slot
-            </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[155px]">
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 1
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[155px]">
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 2
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[155px]">
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 3
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[155px]">
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 4
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[155px]">
+            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 5
             </TableHead>
             <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
@@ -332,9 +577,15 @@ function FlowTable({
           ) : (
             rows.map((row, idx) => {
               const prevRow = idx > 0 ? rows[idx - 1] : null
-              const isGroupBoundary = Boolean(prevRow && prevRow.ngroup !== row.ngroup)
+              const prevGroupKey = prevRow ? (prevRow.shift_group_key || 'INACTIVE') : ''
+              const currGroupKey = row.shift_group_key || 'INACTIVE'
+              const isGroupBoundary = Boolean(
+                prevRow &&
+                  (prevGroupKey !== currGroupKey ||
+                    (prevRow.sort_bucket ?? 0) !== (row.sort_bucket ?? 0))
+              )
               const extraGuests = Math.max(0, row.total_guests - 5)
-              const groupStyle = getGroupPaletteStyle(row.ngroup)
+              const groupStyle = getRowShiftPaletteStyle(row, shiftPaletteMap)
 
               return (
                 <TableRow
@@ -350,26 +601,34 @@ function FlowTable({
                     <div className="font-semibold text-xs text-zen-charcoal leading-tight truncate max-w-[205px]" title={row.namakaryawan}>
                       {row.namakaryawan}
                     </div>
-                    <div className="font-mono text-[10.5px] text-zen-charcoal/65 leading-tight mt-0.5">
-                      ID: {row.idkaryawan || '-'} • {row.kodekaryawan}
+                    <div className="font-mono text-[10.5px] text-zen-charcoal/65 leading-tight mt-0.5 flex items-center gap-1 flex-wrap">
+                      <span>ID: {row.idkaryawan || '-'} • {row.kodekaryawan}</span>
+                      {row.is_dual_competency && (
+                        <span
+                          className="inline-flex items-center rounded bg-indigo-100 px-1 py-0 text-[9px] font-bold text-indigo-800 border border-indigo-200 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-800"
+                          title={
+                            row.primary_kodekaryawan
+                              ? `Alias dari ID Utama ${row.primary_kodekaryawan}`
+                              : `ID Utama • Terhubung dengan ${row.linked_kodekaryawan || '-'} (${row.linked_departemen || '-'})`
+                          }
+                        >
+                          BM+RF
+                        </span>
+                      )}
                     </div>
                   </TableCell>
 
-                  {/* 2. Absen (kolom tersendiri) */}
+                  {/* 2. Jadwal (sebelum Absen) */}
+                  <TableCell className="py-1.5 px-1.5 text-center align-middle">
+                    <ScheduleCell row={row} groupStyle={groupStyle} />
+                  </TableCell>
+
+                  {/* 3. Absen */}
                   <TableCell className="py-1.5 px-1.5 text-center align-middle">
                     <AttendanceBadge row={row} compact />
                   </TableCell>
 
-                  {/* 3. Group (font lebih besar + warna pastel grup) */}
-                  <TableCell className="py-1.5 px-1.5 text-center align-middle">
-                    <span
-                      className={`inline-flex min-w-[36px] items-center justify-center rounded-lg border px-2 py-0.5 font-mono text-base sm:text-lg font-extrabold leading-none ${groupStyle.badgeClass}`}
-                    >
-                      {row.ngroup || '-'}
-                    </span>
-                  </TableCell>
-
-                  {/* 4. Slot (font lebih besar) */}
+                  {/* 4. No. Urut (font lebih besar) */}
                   <TableCell className="py-1.5 px-1.5 text-center align-middle">
                     <span className="inline-flex min-w-[36px] items-center justify-center rounded-lg border border-zen-matcha/45 bg-white/85 dark:bg-zen-paper/85 px-2 py-0.5 font-mono text-base sm:text-lg font-extrabold leading-none text-zen-moss dark:text-zen-matcha">
                       {row.noslot || '-'}
@@ -391,8 +650,10 @@ function FlowTable({
                     }
 
                     const isRequest = (guest.byrequest || '').toUpperCase().trim() === 'Y'
-                    const statusMeta = getGuestStatusMeta(guest.status_trans)
+                    const isCrossDept = Boolean(guest.is_cross_dept)
+                    const statusMeta = getGuestStatusMeta(guest.status_trans, isCrossDept)
                     const roomDisplay = formatRoomLabel(guest.room_id, kodeOutlet)
+                    const serviceLabel = guest.guest_service_label
 
                     return (
                       <TableCell
@@ -402,14 +663,30 @@ function FlowTable({
                         <button
                           type="button"
                           onClick={() => onSelectTherapist(row, `${title} (${subtitle})`)}
+                          title={buildGuestCardTooltip(guest)}
                           className={`w-full text-left rounded-md border px-2 py-1 transition-colors cursor-pointer ${statusMeta.cardClass}`}
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] leading-tight text-zen-charcoal/75 font-mono">
-                            <span className="flex items-center gap-0.5 truncate">
+                          <div className="flex items-center justify-between gap-1 leading-tight">
+                            <span className="flex items-center gap-0.5 shrink-0">
                               <Clock className="h-2.5 w-2.5 shrink-0 text-zen-moss" />
-                              {formatTimeRange(guest.start_time, guest.end_time)}
+                              <GuestTimeRangeLabel
+                                guest={guest}
+                                endTimeClass={statusMeta.endTimeClass}
+                              />
                             </span>
                             <span className="flex items-center gap-1 shrink-0">
+                              {isCrossDept && serviceLabel && (
+                                <span
+                                  className={`rounded border px-1 text-[9px] font-bold ${
+                                    serviceLabel === 'BM'
+                                      ? 'bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-700'
+                                      : 'bg-teal-100 text-teal-900 border-teal-300 dark:bg-teal-950 dark:text-teal-200 dark:border-teal-700'
+                                  }`}
+                                  title={`Tamu layanan ${serviceLabel} (${guest.guest_kodekaryawan || '-'})`}
+                                >
+                                  {serviceLabel}
+                                </span>
+                              )}
                               {isRequest && (
                                 <span className="rounded bg-indigo-100 px-1 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
                                   REQ
@@ -451,6 +728,15 @@ function FlowTable({
                       >
                         {row.total_guests}
                       </span>
+                      {(row.cross_dept_guests ?? 0) > 0 && (
+                        <span
+                          className="text-[9px] font-mono text-zen-charcoal/65 whitespace-nowrap"
+                          title="Rincian beban tamu fisik gabungan BM dan RF"
+                        >
+                          {row.own_dept_guests ?? 0} {row.departemen === 'TB' ? 'BM' : 'RF'} +{' '}
+                          {row.cross_dept_guests} {row.departemen === 'TB' ? 'RF' : 'BM'}
+                        </span>
+                      )}
                       {extraGuests > 0 && (
                         <button
                           type="button"
@@ -474,9 +760,12 @@ function FlowTable({
 
 export function TherapistFlowPage() {
   const { user } = useAuthUser()
+  const queryClient = useQueryClient()
   const roleId = Number(user?.user_role || 0)
   const isMultiOutlet = MULTI_OUTLET_ROLES.includes(roleId)
   const isLockedOutlet = LOCKED_OUTLET_ROLES.includes(roleId)
+  const canManageSettings = SETTINGS_MANAGE_ROLES.includes(roleId)
+  const canManageGlobal = SETTINGS_GLOBAL_ROLES.includes(roleId)
 
   const [activeTab, setActiveTab] = useState<FlowTabValue>('today_guest')
   const [activeDeptTab, setActiveDeptTab] = useState<DeptSubTabValue>('BM')
@@ -490,6 +779,12 @@ export function TherapistFlowPage() {
     row: TherapistFlowRow
     sectionLabel: string
   } | null>(null)
+
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false)
+  const [settingsScope, setSettingsScope] = useState<string>('101')
+  const [rfMinutesInput, setRfMinutesInput] = useState<string>('30')
+  const [bmMinutesInput, setBmMinutesInput] = useState<string>('60')
+  const [notesInput, setNotesInput] = useState<string>('')
 
   const yesterdayWib = useMemo(() => getYesterdayWibDate(todayWib), [todayWib])
 
@@ -520,7 +815,8 @@ export function TherapistFlowPage() {
   }, [activeOutlets, user?.kode_outlet, user?.outlet?.name_outlet])
 
   const targetDate = activeTab === 'yesterday_flow' ? yesterdayWib : todayWib
-  const isQueryTab = activeTab === 'today_guest' || activeTab === 'yesterday_flow'
+  const isTodayTab = activeTab === 'today_guest' || activeTab === 'today_hour'
+  const isQueryTab = isTodayTab || activeTab === 'yesterday_flow'
 
   const {
     data: flowData,
@@ -556,9 +852,95 @@ export function TherapistFlowPage() {
     void refetchRef.current()
   }
 
-  // Auto-refresh 60 detik khusus tab Hari Ini (Per Tamu), jeda saat tab browser disembunyikan
+  const syncFormForScope = (targetScope: string) => {
+    const s = flowData?.settings
+    if (targetScope === 'ALL') {
+      setRfMinutesInput(String(s?.global_rf_extra_minutes ?? 30))
+      setBmMinutesInput(String(s?.global_bm_extra_minutes ?? 60))
+      setNotesInput(!s?.is_outlet_override && s?.notes ? s.notes : '')
+    } else {
+      setRfMinutesInput(String(s?.rf_extra_minutes ?? 30))
+      setBmMinutesInput(String(s?.bm_extra_minutes ?? 60))
+      setNotesInput(s?.is_outlet_override && s?.notes ? s.notes : '')
+    }
+  }
+
+  const openSettingsModal = () => {
+    const initialScope = !canManageGlobal
+      ? effectiveOutlet || user?.kode_outlet || ''
+      : effectiveOutlet || 'ALL'
+    setSettingsScope(initialScope)
+    syncFormForScope(initialScope)
+    setSettingsOpen(true)
+  }
+
+  const handleSwitchSettingsScope = (nextScope: string) => {
+    setSettingsScope(nextScope)
+    syncFormForScope(nextScope)
+  }
+
+  const upsertSettingsMutation = useMutation({
+    mutationFn: therapistFlowService.upsertFlowSettings,
+    onSuccess: (res) => {
+      if (res.action === 'RESET_TO_GLOBAL') {
+        toast.success(
+          `Pengaturan outlet ${res.kode_outlet} dikembalikan ke Default Global (RF +${res.rf_extra_minutes}m, BM +${res.bm_extra_minutes}m).`
+        )
+      } else if (res.kode_outlet === 'ALL') {
+        toast.success(
+          `Default Global berhasil disimpan (RF +${res.rf_extra_minutes}m, BM +${res.bm_extra_minutes}m).`
+        )
+      } else {
+        toast.success(
+          `Pengaturan outlet ${res.kode_outlet} berhasil disimpan (RF +${res.rf_extra_minutes}m, BM +${res.bm_extra_minutes}m).`
+        )
+      }
+      setSettingsOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Gagal menyimpan pengaturan jeda waktu.')
+    },
+  })
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault()
+    const targetScope = !canManageGlobal ? effectiveOutlet || '' : settingsScope
+    if (!targetScope) {
+      toast.error('Kode outlet target tidak tersedia.')
+      return
+    }
+    const rfVal = Number(rfMinutesInput)
+    const bmVal = Number(bmMinutesInput)
+    if (!Number.isInteger(rfVal) || rfVal < 0 || rfVal > 240) {
+      toast.error('Tambahan waktu RF harus berupa bilangan bulat antara 0 hingga 240 menit.')
+      return
+    }
+    if (!Number.isInteger(bmVal) || bmVal < 0 || bmVal > 240) {
+      toast.error('Tambahan waktu BM harus berupa bilangan bulat antara 0 hingga 240 menit.')
+      return
+    }
+    upsertSettingsMutation.mutate({
+      kodeOutlet: targetScope,
+      rfExtraMinutes: rfVal,
+      bmExtraMinutes: bmVal,
+      notes: notesInput.trim() || null,
+      resetToGlobal: false,
+    })
+  }
+
+  const handleResetToGlobal = () => {
+    const targetScope = !canManageGlobal ? effectiveOutlet || '' : settingsScope
+    if (!targetScope || targetScope === 'ALL') return
+    upsertSettingsMutation.mutate({
+      kodeOutlet: targetScope,
+      resetToGlobal: true,
+    })
+  }
+
+  // Auto-refresh 60 detik khusus tab Hari Ini (Per Tamu & Per Jam), jeda saat tab browser disembunyikan
   useEffect(() => {
-    if (activeTab !== 'today_guest' || !autoRefreshEnabled || !effectiveOutlet) {
+    if (!isTodayTab || !autoRefreshEnabled || !effectiveOutlet) {
       return
     }
 
@@ -594,7 +976,7 @@ export function TherapistFlowPage() {
       window.clearInterval(intervalId)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [activeTab, autoRefreshEnabled, effectiveOutlet, todayWib])
+  }, [isTodayTab, autoRefreshEnabled, effectiveOutlet, todayWib])
 
   const renderNestedFlowCard = (dateStr: string) => {
     const master = flowData?.master
@@ -608,7 +990,7 @@ export function TherapistFlowPage() {
           <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200">
             <Info className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Master slot tanggal ini belum tersimpan dari Desktop/Rollover — menampilkan urutan{' '}
+              Master arah urutan tanggal ini belum tersimpan dari Desktop/Rollover — menampilkan urutan{' '}
               <strong>
                 {master.label} ({master.direction})
               </strong>{' '}
@@ -708,6 +1090,20 @@ export function TherapistFlowPage() {
                   {summary?.total_active_started} Berlangsung
                 </Badge>
               )}
+
+              {flowData?.settings && (
+                <Badge
+                  variant="outline"
+                  className="py-0.5 px-2 text-[10.5px] font-mono border-zen-border bg-zen-paper/85 text-zen-charcoal/80"
+                  title={
+                    flowData.settings.is_outlet_override
+                      ? `Pengaturan Khusus Outlet ${flowData.settings.scope} (Default Global: RF +${flowData.settings.global_rf_extra_minutes}m • BM +${flowData.settings.global_bm_extra_minutes}m)${flowData.settings.notes ? ` • ${flowData.settings.notes}` : ''}`
+                      : `Pengaturan Default Global (Semua Outlet)${flowData.settings.notes ? ` • ${flowData.settings.notes}` : ''}`
+                  }
+                >
+                  RF +{flowData.settings.rf_extra_minutes}m • BM +{flowData.settings.bm_extra_minutes}m
+                </Badge>
+              )}
             </div>
           </div>
 
@@ -781,7 +1177,7 @@ export function TherapistFlowPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {activeTab === 'today_guest' && (
+            {isTodayTab && (
               <div className="flex items-center gap-2 rounded-lg border border-zen-border bg-zen-linen/60 dark:bg-zen-stone/70 px-2.5 py-1 text-[11px]">
                 <Timer className="h-3.5 w-3.5 text-zen-moss shrink-0" />
                 <span className="font-medium text-zen-charcoal">Auto</span>
@@ -817,6 +1213,21 @@ export function TherapistFlowPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${isFlowFetching ? 'animate-spin' : ''}`} />
               Segarkan
             </Button>
+
+            {canManageSettings && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openSettingsModal}
+                disabled={!canManageGlobal && !effectiveOutlet}
+                className="h-8 px-2.5 text-xs gap-1.5 border-zen-border bg-zen-paper hover:bg-zen-cream"
+                title="Atur tambahan menit selesai treatment (RF & BM)"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-zen-moss" />
+                Pengaturan
+              </Button>
+            )}
           </div>
         </div>
 
@@ -836,7 +1247,7 @@ export function TherapistFlowPage() {
           value={activeTab}
           onValueChange={(val: string) => {
             setActiveTab(val as FlowTabValue)
-            if (val === 'today_guest') {
+            if (val === 'today_guest' || val === 'today_hour') {
               setCountdown(AUTO_REFRESH_INTERVAL_SEC)
             }
           }}
@@ -853,16 +1264,6 @@ export function TherapistFlowPage() {
               Hari Ini (Per Tamu)
             </TabsTrigger>
             <TabsTrigger
-              value="yesterday_flow"
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                activeTab === 'yesterday_flow'
-                  ? '!bg-zen-matcha !text-white shadow-xs'
-                  : 'text-zen-charcoal/75 hover:text-zen-charcoal'
-              }`}
-            >
-              Flow Kemarin
-            </TabsTrigger>
-            <TabsTrigger
               value="today_hour"
               className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
                 activeTab === 'today_hour'
@@ -872,32 +1273,37 @@ export function TherapistFlowPage() {
             >
               Hari Ini (Per Jam)
             </TabsTrigger>
+            <TabsTrigger
+              value="yesterday_flow"
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                activeTab === 'yesterday_flow'
+                  ? '!bg-zen-matcha !text-white shadow-xs'
+                  : 'text-zen-charcoal/75 hover:text-zen-charcoal'
+              }`}
+            >
+              Flow Kemarin
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="today_guest" className="mt-2.5">
             {renderNestedFlowCard(todayWib)}
           </TabsContent>
 
-          <TabsContent value="yesterday_flow" className="mt-2.5">
-            {renderNestedFlowCard(yesterdayWib)}
+          <TabsContent value="today_hour" className="mt-2.5">
+            <HourlyFlowTimeline
+              bmRows={flowData?.bm_rows || []}
+              rfRows={flowData?.rf_rows || []}
+              master={flowData?.master}
+              settings={flowData?.settings}
+              kodeOutlet={flowData?.kode_outlet || effectiveOutlet || ''}
+              dateStr={todayWib}
+              isLoading={isFlowLoading && !flowData}
+              onSelectTherapist={(row, sectionLabel) => setModalState({ row, sectionLabel })}
+            />
           </TabsContent>
 
-          <TabsContent value="today_hour" className="mt-2.5">
-            <Card className="border-zen-border bg-zen-paper shadow-xs">
-              <CardContent className="py-12 px-6 text-center space-y-2.5">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zen-matcha/15 text-zen-moss">
-                  <Clock className="h-6 w-6" />
-                </div>
-                <h2 className="text-base font-bold font-serif text-zen-charcoal">
-                  Alur Terapis Per Jam — Segera Hadir
-                </h2>
-                <p className="mx-auto max-w-md text-xs text-zen-charcoal/70">
-                  Tampilan linimasa per jam untuk memantau kepadatan terapis dan distribusi tamu
-                  berdasarkan slot waktu operasional sedang disiapkan untuk tahap pengembangan
-                  berikutnya.
-                </p>
-              </CardContent>
-            </Card>
+          <TabsContent value="yesterday_flow" className="mt-2.5">
+            {renderNestedFlowCard(yesterdayWib)}
           </TabsContent>
         </Tabs>
       </div>
@@ -924,12 +1330,27 @@ export function TherapistFlowPage() {
                   <span className="font-mono font-semibold text-zen-charcoal">
                     {modalState.row.idkaryawan || '-'} / {modalState.row.kodekaryawan}
                   </span>
+                  {modalState.row.is_dual_competency && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 border border-indigo-200 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-800">
+                        BM+RF
+                      </span>
+                      <span className="text-[10px] font-mono text-zen-charcoal/70">
+                        {modalState.row.primary_kodekaryawan
+                          ? `Alias → ${modalState.row.primary_kodekaryawan}`
+                          : `Utama • ${modalState.row.linked_kodekaryawan || '-'}`}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <span className="block text-[11px] text-zen-charcoal/60">Group / Slot</span>
-                  <span className="font-mono font-bold text-zen-moss dark:text-zen-matcha">
-                    Group {modalState.row.ngroup || '-'} • Slot {modalState.row.noslot || '-'}
-                  </span>
+                  <span className="block text-[11px] text-zen-charcoal/60">Jadwal / No. Urut</span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <ScheduleCell row={modalState.row} groupStyle={NEUTRAL_GROUP_STYLE} compact={false} />
+                    <span className="font-mono font-bold text-zen-moss dark:text-zen-matcha">
+                      • No. Urut {modalState.row.noslot || '-'}
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <span className="block text-[11px] text-zen-charcoal/60">Kehadiran</span>
@@ -953,25 +1374,52 @@ export function TherapistFlowPage() {
                 <div className="space-y-2">
                   {modalState.row.guests.map((guest, idx) => {
                     const isRequest = (guest.byrequest || '').toUpperCase().trim() === 'Y'
-                    const statusMeta = getGuestStatusMeta(guest.status_trans)
+                    const isCrossDept = Boolean(guest.is_cross_dept)
+                    const statusMeta = getGuestStatusMeta(guest.status_trans, isCrossDept)
                     const roomDisplay = formatRoomLabel(
                       guest.room_id,
                       flowData?.kode_outlet || effectiveOutlet || ''
                     )
+                    const serviceLabel = guest.guest_service_label
+                    const origEnd = guest.end_time ? guest.end_time.slice(0, 5) : ''
+                    const extraMin = guest.extra_minutes ?? 0
 
                     return (
                       <div
                         key={guest.trans_id || `${idx}`}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zen-border bg-zen-paper p-3"
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border p-3 ${
+                          isCrossDept
+                            ? 'border-dashed border-indigo-300 bg-indigo-50/70 dark:border-indigo-700 dark:bg-indigo-950/35'
+                            : 'border-zen-border bg-zen-paper'
+                        }`}
                       >
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="inline-flex items-center justify-center rounded-md bg-zen-matcha/15 px-2 py-0.5 font-mono text-[11px] font-bold text-zen-moss dark:text-zen-matcha">
                               Guest {idx + 1}
                             </span>
-                            <span className="font-mono font-semibold text-zen-charcoal">
-                              {formatTimeRange(guest.start_time, guest.end_time)}
-                            </span>
+                            {serviceLabel && (
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                  serviceLabel === 'BM'
+                                    ? 'bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-700'
+                                    : 'bg-teal-100 text-teal-900 border-teal-300 dark:bg-teal-950 dark:text-teal-200 dark:border-teal-700'
+                                }`}
+                              >
+                                {serviceLabel}
+                                {isCrossDept ? ' • Lintas Dept' : ''}
+                              </span>
+                            )}
+                            <GuestTimeRangeLabel
+                              guest={guest}
+                              endTimeClass={statusMeta.endTimeClass}
+                              large
+                            />
+                            {extraMin > 0 && origEnd && (
+                              <span className="font-mono text-[10.5px] text-zen-charcoal/65">
+                                (Selesai {origEnd} +{extraMin} mnt)
+                              </span>
+                            )}
                             {isRequest && (
                               <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
                                 REQUEST
@@ -987,6 +1435,26 @@ export function TherapistFlowPage() {
                           <div className="text-sm font-bold text-zen-charcoal">
                             {guest.nama_customer || '-'}
                           </div>
+
+                          {(guest.services || []).length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {(guest.services || []).map((svc, sIdx) => (
+                                <span
+                                  key={`${guest.trans_id}-svc-${sIdx}`}
+                                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                    svc.trans_type_id === 'BA'
+                                      ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
+                                      : 'border-zen-border bg-zen-linen/70 text-zen-charcoal dark:bg-zen-stone'
+                                  }`}
+                                >
+                                  <span className="font-mono font-bold text-[9px] opacity-75">
+                                    {svc.trans_type_id}
+                                  </span>
+                                  <span>{svc.produk_jasa_nama}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
 
                           <div className="flex flex-wrap items-center gap-3 text-[11px] text-zen-charcoal/70 font-mono">
                             <span>Room: {roomDisplay}</span>
@@ -1007,6 +1475,182 @@ export function TherapistFlowPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Modal Pengaturan Buffer Waktu Selesai Treatment (RF & BM) */}
+      {canManageSettings && (
+        <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="font-serif text-lg text-zen-charcoal flex items-center gap-2">
+                <SlidersHorizontal className="h-5 w-5 text-zen-moss" />
+                Pengaturan Jeda Waktu Selesai
+              </DialogTitle>
+              <DialogDescription>
+                Tambahan menit otomatis pada estimasi jam selesai (`end_time`) untuk layanan RF dan
+                BM (berlaku untuk transaksi berlangsung maupun selesai).
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleSaveSettings} className="space-y-4 text-xs">
+              {canManageGlobal ? (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-zen-charcoal/80">
+                    Cakupan Pengaturan
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={settingsScope !== 'ALL' ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => handleSwitchSettingsScope(effectiveOutlet || '101')}
+                      disabled={!effectiveOutlet}
+                      className={
+                        settingsScope !== 'ALL'
+                          ? 'bg-zen-matcha hover:bg-zen-moss text-white text-xs'
+                          : 'border-zen-border text-xs'
+                      }
+                    >
+                      Outlet [{effectiveOutlet || '-'}]
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={settingsScope === 'ALL' ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => handleSwitchSettingsScope('ALL')}
+                      className={
+                        settingsScope === 'ALL'
+                          ? 'bg-zen-matcha hover:bg-zen-moss text-white text-xs'
+                          : 'border-zen-border text-xs'
+                      }
+                    >
+                      Default Global (ALL)
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-zen-border bg-zen-linen/70 dark:bg-zen-stone px-3 py-2">
+                  <div className="flex items-center gap-2 font-semibold text-zen-charcoal">
+                    <Lock className="h-3.5 w-3.5 text-zen-moss shrink-0" />
+                    <span>Outlet Terkunci: {userOutletLabel}</span>
+                  </div>
+                </div>
+              )}
+
+              {flowData?.settings && settingsScope !== 'ALL' && (
+                <div className="rounded-lg border border-zen-border/80 bg-zen-linen/45 dark:bg-zen-stone/60 px-3 py-2 text-[11px] text-zen-charcoal/75">
+                  <span className="font-semibold text-zen-charcoal">Default Global Saat Ini:</span>{' '}
+                  RF +{flowData.settings.global_rf_extra_minutes} menit • BM +
+                  {flowData.settings.global_bm_extra_minutes} menit
+                  {flowData.settings.is_outlet_override && (
+                    <span className="block mt-0.5 text-[10.5px] font-medium text-zen-moss dark:text-zen-matcha">
+                      Outlet ini sedang menggunakan pengaturan khusus (override).
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="rf-extra-minutes"
+                    className="block text-[11px] font-semibold text-zen-charcoal"
+                  >
+                    Tambahan Waktu RF (menit)
+                  </label>
+                  <Input
+                    id="rf-extra-minutes"
+                    type="number"
+                    min={0}
+                    max={240}
+                    step={1}
+                    value={rfMinutesInput}
+                    onChange={(e) => setRfMinutesInput(e.target.value)}
+                    required
+                    className="h-9 font-mono text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="bm-extra-minutes"
+                    className="block text-[11px] font-semibold text-zen-charcoal"
+                  >
+                    Tambahan Waktu BM (menit)
+                  </label>
+                  <Input
+                    id="bm-extra-minutes"
+                    type="number"
+                    min={0}
+                    max={240}
+                    step={1}
+                    value={bmMinutesInput}
+                    onChange={(e) => setBmMinutesInput(e.target.value)}
+                    required
+                    className="h-9 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-notes"
+                  className="block text-[11px] font-semibold text-zen-charcoal"
+                >
+                  Catatan (opsional)
+                </label>
+                <Input
+                  id="settings-notes"
+                  type="text"
+                  maxLength={200}
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  placeholder="Contoh: Penyesuaian jam sibuk akhir pekan"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <DialogFooter className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2">
+                <div>
+                  {settingsScope !== 'ALL' && flowData?.settings?.is_outlet_override && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleResetToGlobal}
+                      disabled={upsertSettingsMutation.isPending}
+                      className="h-8 text-xs gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-950/40"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Gunakan Default Global
+                    </Button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSettingsOpen(false)}
+                    disabled={upsertSettingsMutation.isPending}
+                    className="h-8 text-xs"
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={upsertSettingsMutation.isPending}
+                    className="h-8 text-xs bg-zen-matcha hover:bg-zen-moss text-white"
+                  >
+                    {upsertSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan'}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
     </DashboardLayout>
   )
 }

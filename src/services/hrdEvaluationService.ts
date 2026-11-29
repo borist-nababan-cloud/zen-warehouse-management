@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { enrichTherapistsDualLinks } from '@/services/karyawanService';
 import {
   HrdReportTrCategory,
   HrdReportTrVariable,
@@ -194,6 +195,56 @@ interface EvaluationListFilters {
   onlyAdmin?: boolean;
 }
 
+async function attachPrimaryPhotoFallbackToEvaluations<T>(rows: T[]): Promise<T[]> {
+  if (!rows || rows.length === 0) return rows;
+
+  const missingPrimaryCodes = Array.from(
+    new Set(
+      rows
+        .map((item: any) =>
+          item?.karyawan_info && !item.karyawan_info.foto_url
+            ? item.karyawan_info.primary_kodekaryawan
+            : null
+        )
+        .filter((code): code is string => Boolean(code))
+    )
+  );
+
+  if (missingPrimaryCodes.length === 0) return rows;
+
+  const { data: primaryRows, error } = await supabase
+    .from('ot_hrd_karyawan_info')
+    .select('kodekaryawan, foto_url')
+    .in('kodekaryawan', missingPrimaryCodes);
+
+  if (error || !primaryRows) return rows;
+
+  const photoMap = new Map<string, string>();
+  (primaryRows as any[]).forEach((p) => {
+    if (p.foto_url) photoMap.set(p.kodekaryawan, p.foto_url);
+  });
+
+  if (photoMap.size === 0) return rows;
+
+  return rows.map((item: any) => {
+    const kInfo = item?.karyawan_info;
+    if (kInfo && !kInfo.foto_url && kInfo.primary_kodekaryawan) {
+      const fallbackUrl = photoMap.get(kInfo.primary_kodekaryawan);
+      if (fallbackUrl) {
+        return {
+          ...item,
+          karyawan_info: {
+            ...kInfo,
+            foto_url: fallbackUrl,
+            primary_foto_url: fallbackUrl,
+          },
+        };
+      }
+    }
+    return item;
+  });
+}
+
 async function fetchEvaluationsListFromTable<T>(
   headerTable: 'hrd_report_tr' | 'hrd_report_kpi',
   detailTable: 'hrd_report_tr_detail' | 'hrd_report_kpi_detail',
@@ -204,7 +255,7 @@ async function fetchEvaluationsListFromTable<T>(
     .select(`
       *,
       master_outlet:master_outlet(kode_outlet, name_outlet, city, alamat, no_telp),
-      karyawan_info:ot_hrd_karyawan_info(kodekaryawan, namakaryawan, idkaryawan, departemen, active, foto_url, isadmin),
+      karyawan_info:ot_hrd_karyawan_info(kodekaryawan, namakaryawan, idkaryawan, departemen, active, foto_url, isadmin, primary_kodekaryawan),
       details:${detailTable}(*)
     `)
     .order('tanggal_report', { ascending: false })
@@ -235,7 +286,8 @@ async function fetchEvaluationsListFromTable<T>(
     : data;
 
   if (filteredData.length === 0) return [];
-  return attachUserProfileNames(filteredData) as Promise<T[]>;
+  const withNames = await attachUserProfileNames(filteredData);
+  return attachPrimaryPhotoFallbackToEvaluations(withNames) as Promise<T[]>;
 }
 
 async function fetchEvaluationDetailFromTable<T>(
@@ -248,7 +300,7 @@ async function fetchEvaluationDetailFromTable<T>(
     .select(`
       *,
       master_outlet:master_outlet(kode_outlet, name_outlet, city, alamat, no_telp),
-      karyawan_info:ot_hrd_karyawan_info(kodekaryawan, namakaryawan, idkaryawan, departemen, active, foto_url, isadmin),
+      karyawan_info:ot_hrd_karyawan_info(kodekaryawan, namakaryawan, idkaryawan, departemen, active, foto_url, isadmin, primary_kodekaryawan),
       details:${detailTable}(*)
     `)
     .eq('uid', reportId)
@@ -256,7 +308,8 @@ async function fetchEvaluationDetailFromTable<T>(
 
   if (error) throw error;
   const enriched = await attachUserProfileNames([data]);
-  return enriched[0] as T;
+  const withPhoto = await attachPrimaryPhotoFallbackToEvaluations(enriched);
+  return withPhoto[0] as T;
 }
 
 export const hrdEvaluationService = {
@@ -555,7 +608,7 @@ export const hrdEvaluationService = {
   async getTherapists(outletCode?: string): Promise<HrdEmployeeSimple[]> {
     let query = supabase
       .from('ot_hrd_karyawan_info')
-      .select('kodekaryawan, idkaryawan, namakaryawan, kode_outlet, departemen, active, foto_url, isadmin')
+      .select('kodekaryawan, idkaryawan, namakaryawan, kode_outlet, departemen, active, foto_url, isadmin, primary_kodekaryawan')
       .in('departemen', ['TR', 'TB'])
       .eq('active', 'Y')
       .order('namakaryawan', { ascending: true });
@@ -566,7 +619,7 @@ export const hrdEvaluationService = {
 
     const { data, error } = await query;
     if (error) throw error;
-    return (data || []) as HrdEmployeeSimple[];
+    return enrichTherapistsDualLinks((data || []) as HrdEmployeeSimple[]);
   },
 
   async getKpiEmployees(outletCode?: string, onlyAdmin: boolean = false): Promise<HrdEmployeeSimple[]> {

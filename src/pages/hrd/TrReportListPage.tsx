@@ -626,6 +626,13 @@ export function TrReportListPage() {
                             <div className="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5">
                               ID: {report.karyawan_info?.idkaryawan || '-'}
                             </div>
+                            {report.karyawan_info?.primary_kodekaryawan && (
+                              <div className="mt-0.5">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800">
+                                  Alias &rarr; {report.karyawan_info.primary_kodekaryawan}
+                                </span>
+                              </div>
+                            )}
                           </td>
 
                           {/* Outlet (If ALL selected) */}
@@ -784,6 +791,13 @@ export function TrReportListPage() {
                         <div className="text-xs text-gray-500 dark:text-gray-400 font-mono mt-0.5">
                           ID: {selectedReport.karyawan_info?.idkaryawan || '-'} | Kode TR: {selectedReport.kodekaryawan} | Dept: {selectedReport.karyawan_info?.departemen || 'TR'}
                         </div>
+                        {selectedReport.karyawan_info?.primary_kodekaryawan && (
+                          <div className="mt-1">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800">
+                              Alias dari ID Utama: {selectedReport.karyawan_info.primary_kodekaryawan}
+                            </span>
+                          </div>
+                        )}
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                           Outlet: <strong>[{selectedReport.kode_outlet}] {selectedReport.master_outlet?.name_outlet}</strong> ({selectedReport.master_outlet?.city || '-'})
                         </div>

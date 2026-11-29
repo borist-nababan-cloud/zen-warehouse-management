@@ -20,11 +20,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
+  Link2,
+  Unlink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Select,
   SelectContent,
@@ -88,6 +91,14 @@ export function KaryawanInfoPage() {
   // Fullscreen Photo Preview Modal
   const [previewImageModalOpen, setPreviewImageModalOpen] = useState<boolean>(false);
   const [fullPreviewData, setFullPreviewData] = useState<{ url: string; name: string } | null>(null);
+
+  // Dual-Competency Link Modal States
+  const [linkModalOpen, setLinkModalOpen] = useState<boolean>(false);
+  const [linkTarget, setLinkTarget] = useState<HrdKaryawanInfo | null>(null);
+  const [linkCandidates, setLinkCandidates] = useState<HrdKaryawanInfo[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState<boolean>(false);
+  const [selectedPrimaryKode, setSelectedPrimaryKode] = useState<string>('');
+  const [savingLink, setSavingLink] = useState<boolean>(false);
 
   // Debounce search input
   useEffect(() => {
@@ -233,6 +244,50 @@ export function KaryawanInfoPage() {
       toast.error('Gagal menghapus foto: ' + err.message);
     } finally {
       setUploadingPhoto(false);
+    }
+  };
+
+  // Dual-Competency Link Handlers
+  const handleOpenLinkModal = async (karyawan: HrdKaryawanInfo) => {
+    setLinkTarget(karyawan);
+    setSelectedPrimaryKode(karyawan.primary_kodekaryawan || '');
+    setLinkCandidates([]);
+    setLinkModalOpen(true);
+
+    if (karyawan.linked_aliases && karyawan.linked_aliases.length > 0) {
+      return;
+    }
+
+    try {
+      setLoadingCandidates(true);
+      const candidates = await karyawanService.getPrimaryLinkCandidates(karyawan);
+      setLinkCandidates(candidates);
+    } catch (err: any) {
+      toast.error('Gagal memuat daftar kandidat ID Utama: ' + (err.message || 'Kesalahan koneksi'));
+    } finally {
+      setLoadingCandidates(false);
+    }
+  };
+
+  const handleSavePrimaryLink = async (
+    secondaryKode: string,
+    primaryKode: string | null
+  ) => {
+    try {
+      setSavingLink(true);
+      await karyawanService.setPrimaryLink(secondaryKode, primaryKode);
+      toast.success(
+        primaryKode
+          ? `Kode ${secondaryKode} berhasil ditautkan ke ID Utama ${primaryKode}.`
+          : `Tautan dual kompetensi untuk ${secondaryKode} berhasil dilepas.`
+      );
+      setLinkModalOpen(false);
+      setLinkTarget(null);
+      await loadKaryawan();
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal memperbarui tautan dual kompetensi.');
+    } finally {
+      setSavingLink(false);
     }
   };
 
@@ -445,7 +500,7 @@ export function KaryawanInfoPage() {
                   <th className="py-3 px-4">Outlet</th>
                   <th className="py-3 px-4">Tanggal Masuk</th>
                   <th className="py-3 px-4 text-center">Status Keaktifan</th>
-                  <th className="py-3 px-4 text-center w-36">Aksi</th>
+                  <th className="py-3 px-4 text-center w-52">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -473,6 +528,13 @@ export function KaryawanInfoPage() {
                 ) : (
                   karyawanList.map((emp) => {
                     const isActive = emp.active === 'Y';
+                    const cleanDept = (emp.departemen || '').trim().toUpperCase();
+                    const isTherapistDept = cleanDept === 'TB' || cleanDept === 'TR';
+                    const displayFotoUrl = emp.effective_foto_url || emp.foto_url;
+                    const isInheritedPhoto = Boolean(!emp.foto_url && emp.effective_foto_url);
+                    const hasAliases = Boolean(emp.linked_aliases && emp.linked_aliases.length > 0);
+                    const isAlias = Boolean(emp.primary_kodekaryawan);
+
                     return (
                       <tr
                         key={emp.id}
@@ -483,15 +545,22 @@ export function KaryawanInfoPage() {
                         {/* Foto / Avatar */}
                         <td className="py-3 px-4 text-center">
                           <div className="relative inline-block group">
-                            {emp.foto_url ? (
+                            {displayFotoUrl ? (
                               <img
-                                src={emp.foto_url}
+                                src={displayFotoUrl}
                                 alt={emp.namakaryawan}
+                                title={
+                                  isInheritedPhoto
+                                    ? `Foto mengikuti ID Utama (${emp.primary_kodekaryawan})`
+                                    : 'Klik untuk melihat foto ukuran penuh'
+                                }
                                 onClick={() => {
-                                  setFullPreviewData({ url: emp.foto_url!, name: emp.namakaryawan });
+                                  setFullPreviewData({ url: displayFotoUrl, name: emp.namakaryawan });
                                   setPreviewImageModalOpen(true);
                                 }}
-                                className="w-10 h-10 rounded-full object-cover border-2 border-[#D2C0A7] cursor-pointer hover:border-[#889D35] shadow-2xs"
+                                className={`w-10 h-10 rounded-full object-cover border-2 cursor-pointer hover:border-[#889D35] shadow-2xs ${
+                                  isInheritedPhoto ? 'border-indigo-300' : 'border-[#D2C0A7]'
+                                }`}
                               />
                             ) : (
                               <div
@@ -506,8 +575,8 @@ export function KaryawanInfoPage() {
 
                         {/* Nama & ID */}
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-[#3C3C32] flex items-center gap-2">
-                            {emp.namakaryawan}
+                          <div className="font-semibold text-[#3C3C32] flex items-center gap-2 flex-wrap">
+                            <span>{emp.namakaryawan}</span>
                             {!isActive && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
                                 NON-AKTIF
@@ -523,6 +592,39 @@ export function KaryawanInfoPage() {
                               </>
                             )}
                           </div>
+                          {isAlias && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                title={
+                                  emp.primary_info?.namakaryawan
+                                    ? `ID Utama: ${emp.primary_info.namakaryawan} (${emp.primary_kodekaryawan})`
+                                    : `ID Utama: ${emp.primary_kodekaryawan}`
+                                }
+                              >
+                                <Link2 className="w-3 h-3 shrink-0" />
+                                Alias &rarr; {emp.primary_kodekaryawan}
+                                {emp.primary_info?.departemen ? ` (${emp.primary_info.departemen})` : ''}
+                              </span>
+                              {emp.primary_info?.namakaryawan && (
+                                <span className="text-[10.5px] text-slate-500 truncate max-w-[200px]">
+                                  Utama: {emp.primary_info.namakaryawan}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {hasAliases && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#889D35]/15 text-[#6E8027] border border-[#889D35]/40">
+                                <Link2 className="w-3 h-3 shrink-0" />
+                                Dual Kompetensi (Utama • +
+                                {emp.linked_aliases!.map((a) => a.departemen || '-').join('/')})
+                              </span>
+                              <span className="text-[10.5px] text-slate-500 font-mono">
+                                Alias: {emp.linked_aliases!.map((a) => `${a.kodekaryawan} (${a.departemen || '-'})`).join(', ')}
+                              </span>
+                            </div>
+                          )}
                         </td>
 
                         {/* Departemen */}
@@ -572,7 +674,7 @@ export function KaryawanInfoPage() {
 
                         {/* Aksi */}
                         <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
+                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
                             <Button
                               type="button"
                               variant="outline"
@@ -584,6 +686,26 @@ export function KaryawanInfoPage() {
                               <Camera className="w-3.5 h-3.5" />
                               Foto
                             </Button>
+
+                            {isTherapistDept && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenLinkModal(emp)}
+                                title="Atur tautan terapis dual kompetensi (BM <-> RF)"
+                                className={`h-8 px-2.5 text-xs gap-1 ${
+                                  isAlias
+                                    ? 'border-indigo-300 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100'
+                                    : hasAliases
+                                      ? 'border-[#889D35] text-[#6E8027] bg-[#889D35]/10 hover:bg-[#889D35]/20'
+                                      : 'border-[#D2C0A7] text-[#3C3C32] hover:bg-[#F8F5F1]'
+                                }`}
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                Tautan
+                              </Button>
+                            )}
 
                             {isActive ? (
                               <Button
@@ -879,6 +1001,186 @@ export function KaryawanInfoPage() {
               >
                 Tutup Pratinjau
               </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* ======================================================== */}
+        {/* MODAL 4: Pengaturan Dual Kompetensi (BM <-> RF)          */}
+        {/* ======================================================== */}
+        <Dialog open={linkModalOpen} onOpenChange={setLinkModalOpen}>
+          <DialogContent className="sm:max-w-lg bg-white border-[#D2C0A7] overflow-visible">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#3C3C32]">
+                <Link2 className="w-5 h-5 text-[#889D35]" />
+                Pengaturan Dual Kompetensi (BM &harr; RF)
+              </DialogTitle>
+              <DialogDescription className="text-slate-500 text-xs">
+                Tautkan kode terapis sekunder (Alias) ke ID Utama orang yang sama dalam satu cabang.
+              </DialogDescription>
+            </DialogHeader>
+
+            {linkTarget && (
+              <div className="space-y-4 py-1 text-sm text-[#3C3C32]">
+                {/* Identitas Karyawan Target */}
+                <div className="p-3 bg-[#F8F5F1] rounded-lg border border-[#D2C0A7]/60 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-slate-800">{linkTarget.namakaryawan}</strong>
+                    {renderDepartmentBadge(linkTarget.departemen)}
+                  </div>
+                  <div className="text-xs text-slate-600 font-mono">
+                    Kode: <strong>{linkTarget.kodekaryawan}</strong> • ID: {linkTarget.idkaryawan || '-'} • Outlet:{' '}
+                    <strong>{linkTarget.kode_outlet}</strong>
+                  </div>
+                </div>
+
+                {/* Kasus 1: Karyawan ini adalah ID Utama yang sudah memiliki alias */}
+                {linkTarget.linked_aliases && linkTarget.linked_aliases.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-lg bg-[#889D35]/10 border border-[#889D35]/30 text-xs text-[#3C3C32]">
+                      Karyawan ini berstatus <strong>ID Utama</strong>. Data absensi, jadwal kerja, dan rekap kehadiran pada kode alias berikut merujuk ke ID ini.
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-[#3C3C32] block">
+                        Kode Alias Tertaut:
+                      </label>
+                      {linkTarget.linked_aliases.map((alias) => (
+                        <div
+                          key={alias.kodekaryawan}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-[#D2C0A7]/70 bg-white"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#3C3C32] truncate">
+                              {alias.namakaryawan || alias.kodekaryawan}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              Kode: {alias.kodekaryawan} • ID: {alias.idkaryawan || '-'} • Dept: {alias.departemen || '-'}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={savingLink}
+                            onClick={() => handleSavePrimaryLink(alias.kodekaryawan, null)}
+                            className="h-8 px-2.5 text-xs border-rose-300 text-rose-700 hover:bg-rose-50 gap-1 shrink-0"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                            Lepas Tautan
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {linkTarget.primary_kodekaryawan && (
+                      <div className="p-3 rounded-lg bg-indigo-50/80 border border-indigo-200 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-indigo-900">
+                            Saat ini tertaut sebagai Alias dari ID Utama:
+                          </div>
+                          <div className="text-xs font-bold text-indigo-950 truncate mt-0.5">
+                            {linkTarget.primary_info?.namakaryawan || linkTarget.primary_kodekaryawan}
+                          </div>
+                          <div className="text-[11px] font-mono text-indigo-700">
+                            {linkTarget.primary_kodekaryawan}
+                            {linkTarget.primary_info?.departemen
+                              ? ` (${linkTarget.primary_info.departemen})`
+                              : ''}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={savingLink}
+                          onClick={() => handleSavePrimaryLink(linkTarget.kodekaryawan, null)}
+                          className="h-8 px-2.5 text-xs border-rose-300 text-rose-700 bg-white hover:bg-rose-50 gap-1 shrink-0"
+                        >
+                          <Unlink className="w-3.5 h-3.5" />
+                          Lepas Tautan
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-[#3C3C32] block">
+                        {linkTarget.primary_kodekaryawan
+                          ? 'Atau Ganti ID Utama (Departemen Pasangan):'
+                          : 'Pilih ID Utama (Departemen Pasangan):'}
+                      </label>
+                      {loadingCandidates ? (
+                        <div className="h-10 px-3 rounded-md border border-[#D2C0A7] flex items-center gap-2 text-xs text-slate-500">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#889D35]" />
+                          Memuat kandidat ID Utama...
+                        </div>
+                      ) : linkCandidates.length === 0 ? (
+                        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
+                          Tidak ditemukan kandidat ID Utama dari departemen pasangan (
+                          {(linkTarget.departemen || '').trim().toUpperCase() === 'TB' ? 'TR' : 'TB'}) yang tersedia di outlet{' '}
+                          {linkTarget.kode_outlet}.
+                        </div>
+                      ) : (
+                        <SearchableSelect
+                          value={selectedPrimaryKode}
+                          onChange={setSelectedPrimaryKode}
+                          disablePortal
+                          placeholder="Cari nama atau kode karyawan ID Utama..."
+                          searchPlaceholder="Ketik nama, kode, atau ID karyawan..."
+                          emptyMessage="Kandidat ID Utama tidak ditemukan."
+                          options={linkCandidates.map((cand) => ({
+                            value: cand.kodekaryawan,
+                            label: `${cand.namakaryawan} (${cand.kodekaryawan})`,
+                            subLabel: `${cand.departemen || '-'} • ID: ${cand.idkaryawan || '-'}${
+                              cand.active !== 'Y' ? ' • NON-AKTIF' : ''
+                            }`,
+                          }))}
+                        />
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Penautan hanya menggabungkan data absensi, shift/jadwal, foto fallback, dan alur tamu di Therapist Flow. Penilaian Evaluasi TR dan catatan kesalahan SOP (TR Faults) tetap dicatat terpisah per kode karyawan.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLinkModalOpen(false)}
+                disabled={savingLink}
+                className="border-slate-300"
+              >
+                Tutup
+              </Button>
+              {linkTarget &&
+                !(linkTarget.linked_aliases && linkTarget.linked_aliases.length > 0) &&
+                linkCandidates.length > 0 && (
+                  <Button
+                    type="button"
+                    disabled={savingLink || !selectedPrimaryKode || selectedPrimaryKode === linkTarget.primary_kodekaryawan}
+                    onClick={() => handleSavePrimaryLink(linkTarget.kodekaryawan, selectedPrimaryKode)}
+                    className="bg-[#889D35] hover:bg-[#778B2E] text-white font-semibold gap-1.5"
+                  >
+                    {savingLink ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        Menyimpan...
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-4 h-4" />
+                        Simpan Tautan
+                      </>
+                    )}
+                  </Button>
+                )}
             </DialogFooter>
           </DialogContent>
         </Dialog>

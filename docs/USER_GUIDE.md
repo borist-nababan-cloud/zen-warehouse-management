@@ -659,6 +659,15 @@ Halaman ini berfungsi sebagai pusat kendali profil staf dan status keaktifan ker
 6. **Pengubahan Status Keaktifan Karyawan (Active Y $\leftrightarrow$ N)**:
    - Kolom status menyajikan saklar alih (*switch toggle*).
    - Mengubah status keaktifan staf memicu dialog konfirmasi aman untuk mencegah ketidaksengajaan. Menonaktifkan staf (`N`) akan mengeluarkan terapis dari dropdown form penilaian evaluasi.
+7. **Pengaturan Dual Kompetensi ($\text{BM} \leftrightarrow \text{RF}$)**:
+   - Tersedia untuk menautkan dua `kodekaryawan` milik satu terapis yang memiliki keahlian ganda (*Body Massage* / `TB` dan *Reflexology* / `TR`) agar jadwal shift, presensi, payroll, dan alur pembagian tamu terintegrasi di aplikasi cloud.
+   - Klik **Tautkan ID Utama** untuk membuka modal pemilihan ID Utama menggunakan daftar dropdown dengan pencarian cepat (`SearchableSelect`).
+   - **Aturan Penautan (`primary_kodekaryawan`):**
+     1. Kedua ID harus berasal dari **cabang (`kode_outlet`) yang sama**.
+     2. Departemen kedua ID harus berpasangan lintas divisi (**`TB` $\leftrightarrow$ `TR`**).
+     3. Maksimal **1 ID alias** per pasangan kompetensi (hubungan 1-ke-1; penautan berantai / *chaining* otomatis ditolak).
+   - Klik **Putus Tautan (*Unlink*)** untuk melepas tautan kapan saja.
+   - Pengaturan ini bersifat *cloud-only* pada Supabase dan tidak mengubah database kasir lokal (`MySQL / ZenSystem Desktop`) maupun mengganggu proses sinkronisasi `Sync Agent`.
 
 ---
 
@@ -692,17 +701,17 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
    - **Cabang Outlet**:
      - **Role 15 (Evaluator Cabang)**: Dropdown outlet **terkunci otomatis dan dinonaktifkan (`disabled`)** pada cabangnya sendiri (`user.kode_outlet`).
      - **Role 8 (Superuser)** dan **Role 16 (HR Holding)**: Bebas memilih cabang mana pun secara nasional.
-   - **Pilih Terapis (TR / TB)**: Dropdown karyawan menyaring staf dari `ot_hrd_karyawan_info` dengan departemen **`TR`** (*Therapist*) atau **`TB`** (*Therapist Baru*) yang aktif (`active = 'Y'`).
+   - **Pilih Terapis (TR / TB)**: Dropdown karyawan menyaring staf dari `ot_hrd_karyawan_info` dengan departemen **`TR`** (*Therapist*) atau **`TB`** (*Therapist Baru*) yang aktif (`active = 'Y'`). Terapis yang tertaut ganda ditandai lencana **`BM+RF`**, dan pembuatan evaluasi tetap dicatat terpisah per masing-masing `kodekaryawan`.
    - **Pratinjau Foto Profil Resmi Terapis**:
      - Begitu nama terapis dipilih, sistem menampilkan kartu identitas lengkap dengan avatar foto resmi ($56\times56\text{ px}$ circular dengan bingkai hijau Zen Matcha).
      - Klik foto untuk memperbesar tampilan (*Zoom Photo Modal*). Jika belum ada foto, sistem menampilkan inisial nama terapis.
    - **Tanggal Evaluasi**: Tanggal pelaksanaan observasi/penginputan evaluasi.
-   - **Pilihan Periode Payroll (5 Terakhir)**: Dropdown memuat 5 periode payroll terbaru terapis yang bersumber dari tabel `ot_hrd_karyawan_payroll_details.payrollperiode`.
+   - **Pilihan Periode Payroll (5 Terakhir)**: Dropdown memuat 5 periode payroll terbaru terapis yang bersumber dari tabel `ot_hrd_karyawan_payroll_details.payrollperiode`. Untuk terapis Dual Kompetensi yang dipilih melalui ID alias (`BM+RF`), sistem otomatis mengambil data periode payroll dan rekap kehadiran dari **ID Utama (`primary_kodekaryawan`)**.
    - **Penguraian Rentang Periode Otomatis (Date Range Parsing)**:
      - Sistem secara otomatis mengurai kode periode (misal: `PYZ.117.2025012120` $\rightarrow$ `2025012120` $\rightarrow$ `2025-01-21 s/d 2025-02-20`).
      - Ditampilkan sebagai lencana informasi: `📅 Rentang Periode Evaluasi: 2025-01-21 s/d 2025-02-20`.
    - **Matriks Rekap Kehadiran Terapis (Attendance Matrix)**:
-     - Sistem mengekstrak payload `payroll_data` (JSONB) dari periode payroll terpilih dan menampilkan 8 metrik absensi terapis:
+     - Sistem mengekstrak payload `payroll_data` (JSONB) dari periode payroll terpilih (mengikuti **ID Utama** apabila terapis menggunakan ID alias) dan menampilkan 8 metrik absensi terapis:
        1. **H. Alpa**: Hari tanpa keterangan.
        2. **H. Cuti**: Hari cuti resmi.
        3. **Terlambat < 30m**: Frekuensi terlambat kurang dari 30 menit.
@@ -711,8 +720,8 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
        6. **Under Time**: Pulang sebelum jam kerja berakhir.
        7. **Tidak Absen**: Lupa / tidak melakukan tap absen.
        8. **Ijin Tdk Masuk**: Hari ijin resmi tidak masuk kerja.
-   - **Integrasi Catatan Kesalahan & Poin Pengurang (`hrd_tr_faults`)**:
-     - Sistem secara otomatis menyeleksi seluruh catatan pelanggaran terapis pada rentang tanggal periode payroll tersebut.
+   - **Integrasi Catatan Kesalahan & Poin Pengurang (`hrd_tr_faults` — Opsi F1)**:
+     - Sistem secara otomatis menyeleksi catatan pelanggaran terapis khusus untuk **`kodekaryawan` yang sedang dievaluasi** pada rentang tanggal periode payroll tersebut (tidak digabungkan lintas kompetensi agar skor divisi `BM` dan `RF` tetap terpisah sesuai Opsi F1).
      - Disajikan dalam tabel grid interaktif (Tanggal, Nama Kesalahan, Kategori, Poin Pengurang, Keterangan).
      - Menghitung akumulasi **Total Poin Pengurang** (`-X Poin`) secara instan.
 2. **Rekam Jejak 3 Evaluasi Terakhir**:
@@ -805,6 +814,9 @@ Formulir operasional harian untuk mencatat keluhan tamu (*guest complaints*) ata
 4. **Tabel Live Feed Hari Ini**:
    - Tepat di bawah formulir, sistem menyajikan tabel daftar kesalahan yang telah dicatat pada tanggal terpilih untuk cabang tersebut.
    - Petugas dapat langsung memverifikasi bahwa catatan telah masuk, atau menekan tombol ikon sampah (**Hapus**) jika terjadi kekeliruan salah pilih terapis saat penginputan.
+5. **Penanganan Terapis Dual Kompetensi (Opsi F1)**:
+   - Terapis yang memiliki tautan ganda (`BM` $\leftrightarrow$ `RF`) tetap ditampilkan dengan lencana identifikasi **`BM+RF`** pada dropdown maupun daftar catatan.
+   - Pencatatan kesalahan (`hrd_tr_faults`) dan akumulasi poin pengurang disimpan terpisah sesuai masing-masing **`kodekaryawan`** kompetensi yang sedang bertugas saat pelanggaran terjadi (tidak digabungkan antara ID `TB` dan `TR`).
 
 ---
 
@@ -1014,20 +1026,25 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
 1. **Aturan Cakupan Outlet (Server-Side RBAC):**
    - **Role 6, 11, 14, 15, & 19:** Terkunci ketat di server maupun antarmuka hanya pada **cabang tugas masing-masing (`kode_outlet`)**.
    - **Role 5, 8, 13, 16, & 20:** Dapat memilih **1 cabang aktif** pada dropdown (`master_outlet.active = true`, default **Outlet `101` — ZEN SUKAJADI**; tanpa opsi *Semua Outlet*).
-2. **3 Tab Utama & Sub-Tab Departemen (*Tab di Dalam Tab*):**
-   - **Tab 1 — `Hari Ini (Per Tamu)`:** Menampilkan alur pembagian tamu hari berjalan (WIB) lengkap dengan saklar **Auto-Refresh (60 dtk)** (otomatis jeda saat tab browser tidak aktif) dan tombol **Segarkan** manual.
-   - **Tab 2 — `Flow Kemarin`:** Menampilkan alur pembagian tamu hari kemarin (WIB) dengan struktur identik untuk evaluasi rotasi giliran.
-   - **Tab 3 — `Hari Ini (Per Jam)`:** Disiapkan sebagai linimasa per jam untuk tahap pengembangan berikutnya.
-   - Di dalam Tab 1 & Tab 2, tersedia **Sub-Tab `Flow BM (TB)`** (*Body Massage*) dan **`Flow RF (TR)`** (*Foot Reflexology*) lengkap dengan ringkasan jumlah terapis, jumlah hadir, dan total tamu masing-masing agar pengguna tidak perlu menggulir jauh ke bawah.
-3. **Urutan Giliran (`Group` & `Slot`), Warna Pastel & Indikator Kehadiran:**
-   - Daftar terapis diurutkan berdasarkan **`Group` (ASC)**, dan di dalam setiap grup nomor **`Slot`** otomatis mengikuti **`status_slot`** harian dari `ot_pos_tr_flow_master`:
-     - **`ATAS (1 → N)`** (`status_slot = 0`): Slot diurutkan naik dari kecil ke besar.
-     - **`BAWAH (N → 1)`** (`status_slot = 1`): Slot diurutkan turun dari besar ke kecil.
-   - Setiap nomor **`Group`** dibedakan dengan **warna pastel** yang ramah mata pada Mode Terang maupun Mode Gelap (*Zen Dark Mode*), dengan ukuran angka **`Group`** dan **`Slot`** yang diperbesar agar cepat dipindai.
+2. **Urutan 3 Tab Utama, Sub-Tab Departemen, & Linimasa Per Jam:**
+   - **Tab 1 — `Hari Ini (Per Tamu)`:** Menampilkan alur pembagian tamu hari berjalan (WIB) dengan **Sub-Tab `Flow BM (TB)`** (*Body Massage*) dan **`Flow RF (TR)`** (*Foot Reflexology*), lengkap dengan saklar **Auto-Refresh (60 dtk)** (otomatis jeda saat tab browser tidak aktif) dan tombol **Segarkan** manual.
+   - **Tab 2 — `Hari Ini (Per Jam)`:** Menampilkan **Gantt Timeline Interaktif** rentang jam operasional **10:00 – 23:00** dengan interval 1 jam per kolom:
+     - **Penyembunyian Jam Terlewat Otomatis:** Kolom jam yang sudah lewat disembunyikan secara otomatis dengan menyisakan **`-1 jam`** berdasarkan zona waktu perangkat pengguna; gunakan saklar **Tampilkan jam terlewat** jika ingin melihat kembali jam awal hari.
+     - **Filter Departemen (`ALL | BM | RF`):** Mode **`ALL`** menerapkan **Opsi D1** (menggabungkan baris terapis Dual Kompetensi menjadi satu baris unik berbasis ID Utama agar tidak tampil ganda); mode **`BM`** dan **`RF`** menyaring terapis per divisi masing-masing.
+     - **Bilahan Layanan (*Dual-Segment Bar*) & Status Sibuk:** Setiap transaksi `ot_pos_trans_master` dirender sesuai rentang `start_time` hingga `adjusted_end_time` menjadi 2 segmen: segmen utama berisi nama tamu, kamar (`Rm`), lencana **`REQ`**, serta daftar nama layanan **`BJ` & `BA`** (`produk_jasa_nama` dari `ot_pos_trans_detail`), diikuti segmen **Ekor Jeda Istirahat (+RF/+BM)**. Tersedia pula garis penanda waktu berjalan, ringkasan jumlah terapis **`sibuk`** di tiap header jam, dan sinkronisasi **Auto-Refresh (60 dtk)**.
+   - **Tab 3 — `Flow Kemarin`:** Menampilkan alur pembagian tamu hari kemarin (WIB) beserta sub-tab `Flow BM (TB)` & `Flow RF (TR)` untuk evaluasi rotasi giliran.
+3. **Kolom `No. Urut`, Kolom `Jadwal`, Pengurutan Berjenjang & Warna Pastel:**
+   - Pada Tab 1 & Tab 3, kolom `Group` disembunyikan, kolom `Slot` diganti menjadi **`No. Urut`**, dan kolom baru **`Jadwal`** ditempatkan tepat sebelum kolom **`Absen`**.
+   - **Kolom `Jadwal`:** Mengambil data dari `hrd_jadwal_harian` (memprioritaskan `hrd_jadwal_harian.jmasuk`), `hrd_master_shift` (`namashift`), `hrd_presensi_cuti`, dan `hrd_presensi_ijin` melalui ID kanonis terapis (**terapis Dual Kompetensi mewarisi jadwal, cuti/ijin, dan absen dari ID Utama `primary_kodekaryawan`**):
+     - Menampilkan nama shift & jam masuk (`jmasuk`), status **`OFF`**, **`Cuti`**, **`Ijin`**, atau **`No Jadwal`**.
+     - Jika tidak ada catatan `hrd_jadwal_harian` namun terapis memiliki tap **`Absen`**, sistem menghitung **`≈ HH:mm`** untuk mengelompokkannya ke grup jam masuk shift terdekat secara otomatis.
+   - **Aturan Pengurutan & Pewarnaan:** Baris diurutkan berjenjang berdasarkan kategori status jadwal/hadir (**`sort_bucket`**), lalu **`effective_jmasuk` (ASC)**, kemudian **`No. Urut`** sesuai `status_slot` harian (**`ATAS (1 → N)`** atau **`BAWAH (N → 1)`**), serta tie-breaker **`fp_in` ASC (Opsi T1)** apabila nomor urut sama. Pewarnaan pastel lembut membedakan setiap kelompok jam masuk pada Mode Terang maupun Mode Gelap (*Zen Dark Mode*).
    - Kolom **`Absen`** menampilkan status kehadiran biometrik harian (`Hadir HH:mm`, `Plg HH:mm`, atau `OFF`).
-4. **Pemantauan `Guest 1` – `Guest 5` & Daftar Lengkap Tamu:**
-   - Transaksi dari `ot_pos_trans_master` (seluruh status: **Berlangsung / `STARTED`**, **Selesai / `PAID`**, dll.) diisi berurutan dari **`start_time` paling awal** ke kolom **`Guest 1` s/d `Guest 5`**, menampilkan jam layanan, nama tamu, ruangan (`Rm`), status, serta lencana **`REQ`** jika merupakan permintaan tamu (`byrequest = 'Y'`).
-   - Kolom **`Total`** menampilkan jumlah tamu harian terapis. Jika seorang terapis melayani **lebih dari 5 tamu**, muncul tombol **`+N lagi`** yang dapat diklik (sama seperti mengklik kotak tamu mana pun) untuk membuka **Modal Daftar Lengkap Tamu Terapis**.
+4. **Kartu Tamu (`Guest 1` – `Guest 5`), Sorotan Lintas Kompetensi (Opsi W1), Jeda `end_time`, & Pengaturan Buffer:**
+   - Transaksi dari `ot_pos_trans_master` (seluruh status: **`STARTED`**, **`PAID`**, dll.) diisi berurutan dari `start_time` paling awal ke **`Guest 1` s/d `Guest 5`**, menampilkan jam layanan, nama tamu, ruangan (`Rm`), status, serta lencana **`REQ`** (`byrequest = 'Y'`).
+   - **Sorotan Dual Kompetensi (Opsi W1):** Jika terapis Dual Kompetensi melayani tamu dari divisi pasangannya (misal tamu `RF` muncul di tab `BM` atau sebaliknya), kartu tamu ditandai **garis tepi putus-putus Indigo** disertai lencana tipe jasa (`BM` / `RF`).
+   - **Penambahan Jeda pada `end_time` (`pos_tr_flow_settings`):** Jam selesai yang ditampilkan (`adjusted_end_time`) otomatis menambahkan **`+30 menit` (`RF`)** atau **`+60 menit` (`BM`)** untuk seluruh status transaksi (**`STARTED` maupun `PAID`**), dengan gaya huruf **tebal dan ukuran font diperbesar** agar mudah dipindai. Jam selesai asli dan detail item layanan **`BJ` / `BA`** (`produk_jasa_nama`) dapat dilihat pada tooltip maupun saat mengklik kotak tamu / tombol **`+N lagi`** untuk membuka **Modal Daftar Lengkap Tamu Terapis**.
+   - **Tombol Pengaturan Buffer (Khusus Role 5, 8, 14, & 20):** Membuka modal **Pengaturan** untuk mengubah angka tambahan menit `RF` dan `BM` secara langsung ke tabel `pos_tr_flow_settings` tanpa perubahan kode program. **Role 14** terkunci khusus untuk outlet miliknya (beserta opsi reset ke pengaturan Global), sedangkan **Role 5, 8, & 20** dapat mengatur nilai per cabang maupun **Default Global (`ALL`)**.
 
 ---
 
@@ -1161,6 +1178,10 @@ Seluruh laporan dilengkapi filter fleksibel rentang tanggal, pemilihan cabang, m
 **9. Tombol "Tambah Masa Kadaluarsa" tidak muncul atau GC Compliment (1–3 Bulan) tidak terlihat di tampilan awal `POS > GC List`**
 - **Tombol Tambah Masa Kadaluarsa:** Hanya muncul bagi **Role 5, 8, dan 13** pada GC yang masih **Aktif**, **Belum Dipakai**, **belum pernah diperpanjang** (`1x Only`), dan **sudah kadaluarsa 1 hingga 30 hari** berdasarkan `buy_at + 120 hari` terhadap tanggal hari ini di timezone perangkat pengguna. GC yang masih berlaku maupun yang sudah melewati masa kadaluarsa lebih dari 30 hari otomatis diblokir oleh sistem.
 - **GC Compliment Masa Berlaku 1–3 Bulan:** Karena kasir *ZenSystem Desktop* memvalidasi batas 120 hari dari `buy_at`, sistem menyelaraskan `buy_at` menjadi `expired_date - 120 hari` (mundur 30–90 hari dari tanggal aktivasi) sambil menyimpan tanggal aktivasi asli di `original_buy_at`. Oleh sebab itu, gunakan kotak **Cari Kode GC** (*Pencarian Global*) pada `POS > GC List` untuk mencarinya, atau pantau langsung di daftar `POS > Generate GC Compliment` (yang diurutkan berdasarkan waktu pembuatan).
+
+**10. Terapis Dual Kompetensi tampil `No Jadwal` / tidak muncul payroll di ID keduanya, atau ingin mengubah tambahan menit `end_time` (`+RF` / `+BM`) di `POS > Therapist Flow`**
+- **`No Jadwal` / Payroll Kosong pada ID Kedua:** Sistem jadwal harian, cuti/ijin, absensi biometrik, dan payroll HRD tercatat hanya pada **1 ID Utama**. Apabila terapis memiliki dua `kodekaryawan` (`TB` dan `TR`) dan belum ditautkan, ID alias tidak otomatis membaca jadwal maupun payroll tersebut. Buka menu **`HRD > Info Karyawan`**, pilih **Tautkan ID Utama** pada baris ID kedua, lalu pilih ID Utama terapis yang bersangkutan. Setelah ditautkan (`BM+RF`), kolom `Jadwal`, `Absen`, dan rekap payroll pada `Buat Evaluasi TR` akan tersinkronisasi otomatis.
+- **Mengubah Durasi Jeda Istirahat (`+30m RF` / `+60m BM`):** Pengguna dengan **Role 5, 8, 14, atau 20** dapat langsung mengklik tombol **Pengaturan** pada halaman `POS > Therapist Flow` untuk menyesuaikan durasi tambahan menit jasa `RF` maupun `BM` yang tersimpan di tabel `pos_tr_flow_settings`. **Role 14** terkunci khusus untuk outlet tugasnya (serta dapat mereset nilai outlet ke aturan Global), sedangkan **Role 5, 8, dan 20** dapat mengatur per outlet maupun nilai **Default Global (`ALL`)**.
 
 ---
 

@@ -171,6 +171,11 @@ export function TrCreateEvaluationPage() {
     fetchTherapists();
   }, [selectedOutlet]);
 
+  const selectedTherapistObj = useMemo(
+    () => therapists.find((t) => t.kodekaryawan === selectedKaryawan) || null,
+    [therapists, selectedKaryawan]
+  );
+
   // 3. When Selected Karyawan changes: Fetch 3 most recent evaluations & last 5 payroll periods
   useEffect(() => {
     if (!selectedKaryawan) {
@@ -199,7 +204,15 @@ export function TrCreateEvaluationPage() {
         setPayrolls([]);
         setSelectedPayrollPeriod('');
         setPeriodFaults([]);
-        const pData = await hrdEvaluationService.getTherapistPayrolls(selectedKaryawan, 5);
+
+        const primaryKode = selectedTherapistObj?.primary_kodekaryawan || null;
+        const payrollTargetKode = primaryKode || selectedKaryawan;
+
+        let pData = await hrdEvaluationService.getTherapistPayrolls(payrollTargetKode, 5);
+        if (pData.length === 0 && primaryKode && payrollTargetKode !== selectedKaryawan) {
+          pData = await hrdEvaluationService.getTherapistPayrolls(selectedKaryawan, 5);
+        }
+
         setPayrolls(pData);
         if (pData.length > 0) {
           setSelectedPayrollPeriod(pData[0].payrollperiode);
@@ -213,7 +226,7 @@ export function TrCreateEvaluationPage() {
 
     fetchRecent();
     fetchPayrolls();
-  }, [selectedKaryawan]);
+  }, [selectedKaryawan, selectedTherapistObj?.primary_kodekaryawan]);
 
   // Selected payroll detail object
   const selectedPayroll = useMemo(() => {
@@ -306,8 +319,6 @@ export function TrCreateEvaluationPage() {
     const score = (sumSkorVariabel - totalPengurang) / formItems.length;
     return Math.max(0, Number(score.toFixed(1)));
   }, [sumSkorVariabel, totalPengurang, formItems.length]);
-
-  const selectedTherapistObj = therapists.find((t) => t.kodekaryawan === selectedKaryawan);
 
   // Submit Evaluation
   const handleSubmit = async () => {
@@ -448,11 +459,18 @@ export function TrCreateEvaluationPage() {
                   {therapists.length === 0 ? (
                     <option value="">Tidak ada terapis aktif di cabang ini</option>
                   ) : (
-                    therapists.map((t) => (
-                      <option key={t.kodekaryawan} value={t.kodekaryawan}>
-                        {t.namakaryawan || t.kodekaryawan} ({t.departemen || 'TR'})
-                      </option>
-                    ))
+                    therapists.map((t) => {
+                      const dualTag = t.primary_kodekaryawan
+                        ? ` • Alias → ${t.primary_kodekaryawan}`
+                        : t.linked_aliases && t.linked_aliases.length > 0
+                          ? ' • Utama'
+                          : '';
+                      return (
+                        <option key={t.kodekaryawan} value={t.kodekaryawan}>
+                          {t.namakaryawan || t.kodekaryawan} ({t.kodekaryawan} • {t.departemen || 'TR'}{dualTag})
+                        </option>
+                      );
+                    })
                   )}
                 </select>
               </div>
@@ -504,20 +522,26 @@ export function TrCreateEvaluationPage() {
             </div>
 
             {/* Selected Therapist Details & Parsed Date Range Badge with Photo */}
-            {selectedTherapistObj && (
+            {selectedTherapistObj && (() => {
+              const displayFotoUrl = selectedTherapistObj.foto_url || selectedTherapistObj.primary_foto_url;
+              return (
               <div className="mt-4 p-3.5 bg-zen-paper/60 rounded-xl border border-zen-sand/40 flex flex-wrap items-center justify-between gap-4 text-xs">
                 <div className="flex items-center space-x-3.5">
-                  {selectedTherapistObj.foto_url ? (
+                  {displayFotoUrl ? (
                     <img
-                      src={selectedTherapistObj.foto_url}
+                      src={displayFotoUrl}
                       alt={selectedTherapistObj.namakaryawan || 'Terapis'}
                       onClick={() => {
-                        setPreviewPhotoUrl(selectedTherapistObj.foto_url!);
+                        setPreviewPhotoUrl(displayFotoUrl);
                         setPreviewPhotoName(selectedTherapistObj.namakaryawan || 'Terapis');
                         setPhotoPreviewOpen(true);
                       }}
                       className="w-14 h-14 rounded-full object-cover border-2 border-zen-matcha shadow-xs cursor-pointer hover:border-zen-moss hover:scale-105 transition-all"
-                      title="Klik untuk melihat foto ukuran penuh"
+                      title={
+                        !selectedTherapistObj.foto_url && selectedTherapistObj.primary_foto_url
+                          ? `Foto mengikuti ID Utama (${selectedTherapistObj.primary_kodekaryawan})`
+                          : 'Klik untuk melihat foto ukuran penuh'
+                      }
                     />
                   ) : (
                     <div className="w-14 h-14 rounded-full bg-zen-charcoal text-white font-bold flex flex-col items-center justify-center border-2 border-zen-sand shadow-xs">
@@ -526,13 +550,24 @@ export function TrCreateEvaluationPage() {
                     </div>
                   )}
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-zen-charcoal text-sm">
                         {selectedTherapistObj.namakaryawan}
                       </span>
                       {selectedTherapistObj.departemen && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zen-matcha/15 text-zen-moss border border-zen-matcha/30">
                           {selectedTherapistObj.departemen === 'TR' ? 'Reflexology (TR)' : 'Body Massage (TB)'}
+                        </span>
+                      )}
+                      {selectedTherapistObj.primary_kodekaryawan && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          Alias dari ID Utama: {selectedTherapistObj.primary_kodekaryawan}
+                          {selectedTherapistObj.primary_departemen ? ` (${selectedTherapistObj.primary_departemen})` : ''}
+                        </span>
+                      )}
+                      {selectedTherapistObj.linked_aliases && selectedTherapistObj.linked_aliases.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          Dual Kompetensi (Utama)
                         </span>
                       )}
                     </div>
@@ -566,16 +601,30 @@ export function TrCreateEvaluationPage() {
                   </span>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Matrix Data Kehadiran dari Payroll Data */}
             {selectedPayroll && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs font-bold text-zen-charcoal flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-zen-matcha" />
-                    <span>Rekap Kehadiran Terapis (ot_hrd_karyawan_payroll_details)</span>
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-bold text-zen-charcoal flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-zen-matcha" />
+                      <span>Rekap Kehadiran Terapis (ot_hrd_karyawan_payroll_details)</span>
+                    </h3>
+                    {selectedPayroll.kodekaryawan !== selectedKaryawan && (
+                      <Badge
+                        variant="outline"
+                        className="bg-indigo-50 text-indigo-800 border-indigo-200 font-semibold text-[10.5px]"
+                      >
+                        Sumber Rekap Kehadiran: ID Utama {selectedPayroll.kodekaryawan}
+                        {selectedTherapistObj?.primary_departemen
+                          ? ` (${selectedTherapistObj.primary_departemen})`
+                          : ''}
+                      </Badge>
+                    )}
+                  </div>
                   <span className="text-[11px] font-mono text-zen-muted">
                     Periode: {selectedPayroll.payrollperiode}
                   </span>
@@ -677,11 +726,21 @@ export function TrCreateEvaluationPage() {
             {selectedPayroll && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-amber-600" />
                     <h3 className="text-xs font-bold text-zen-charcoal">
                       Catatan Kesalahan Terapis Pada Periode Evaluasi ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
                     </h3>
+                    {(selectedTherapistObj?.primary_kodekaryawan ||
+                      (selectedTherapistObj?.linked_aliases &&
+                        selectedTherapistObj.linked_aliases.length > 0)) && (
+                      <Badge
+                        variant="outline"
+                        className="bg-amber-50 text-amber-900 border-amber-200 text-[10px] font-semibold"
+                      >
+                        Khusus kompetensi {selectedTherapistObj.departemen} ({selectedKaryawan})
+                      </Badge>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-zen-muted font-medium">
