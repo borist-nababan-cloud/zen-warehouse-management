@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { addDays, format, parseISO, subDays } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, parseISO, subDays } from 'date-fns'
 import {
   AlertTriangle,
   Calendar,
@@ -68,6 +68,7 @@ import {
 } from '@/services/gcComplimentService'
 
 type DatePreset = 'THIS_WEEK' | 'THIS_MONTH' | 'THIS_YEAR' | 'ALL' | 'CUSTOM'
+type GcComplimentValidityMode = 'MONTHS' | 'CUSTOM_DATE'
 
 const PAGE_SIZE = 50
 const EXPORT_MAX_ROWS = 2000
@@ -235,7 +236,9 @@ export function GcComplimentPage() {
   const [selectedRowMap, setSelectedRowMap] = useState<Record<string, GcComplimentRow>>({})
   const [showActivateModal, setShowActivateModal] = useState<boolean>(false)
   const [packNumberInput, setPackNumberInput] = useState<string>('')
+  const [validityMode, setValidityMode] = useState<GcComplimentValidityMode>('MONTHS')
   const [validityMonths, setValidityMonths] = useState<GcComplimentValidityMonths>(1)
+  const [customExpiredDate, setCustomExpiredDate] = useState<string>('')
   const [detailRow, setDetailRow] = useState<GcComplimentRow | null>(null)
   const [isRerenderingSingle, setIsRerenderingSingle] = useState<boolean>(false)
   const [isExporting, setIsExporting] = useState<boolean>(false)
@@ -474,7 +477,10 @@ export function GcComplimentPage() {
     } else {
       setPackNumberInput(`111.PKT.${format(new Date(), 'yyyyMMdd.HHmm')}`)
     }
+    const defaultCustomDate = format(addDays(parseISO(getUserTodayStr(userTimeZone)), 30), 'yyyy-MM-dd')
+    setValidityMode('MONTHS')
     setValidityMonths(1)
+    setCustomExpiredDate(defaultCustomDate)
     setShowActivateModal(true)
   }
 
@@ -484,11 +490,15 @@ export function GcComplimentPage() {
       const activated = await gcComplimentService.activateBatch(
         selectedUids,
         packNumberInput.trim(),
-        validityMonths,
-        userTimeZone
+        validityMode === 'CUSTOM_DATE' ? null : validityMonths,
+        userTimeZone,
+        validityMode === 'CUSTOM_DATE' ? customExpiredDate : null
       )
 
-      const progressLabel = `Memperbarui stempel Valid Through (${activated.validity_months} Bulan / ${activated.validity_days} Hari) pada gambar GC...`
+      const validityLabel = activated.validity_months
+        ? `${activated.validity_months} Bulan / ${activated.validity_days} Hari`
+        : `Tanggal Khusus / ${activated.validity_days} Hari`
+      const progressLabel = `Memperbarui stempel Valid Through (${validityLabel}) pada gambar GC...`
 
       setImageProgress({
         label: progressLabel,
@@ -535,6 +545,12 @@ export function GcComplimentPage() {
   const handleConfirmActivate = () => {
     if (!packNumberInput.trim()) {
       toast.error('Pack Number wajib diisi sebelum aktivasi.')
+      return
+    }
+    if (validityMode === 'CUSTOM_DATE' && !isCustomDateValid) {
+      toast.error(
+        `Tanggal kadaluarsa wajib antara ${formatDateOnly(minCustomDateStr)} s/d ${formatDateOnly(maxCustomDateStr)} (maks. 120 hari).`
+      )
       return
     }
     activateMutation.mutate()
@@ -650,7 +666,7 @@ export function GcComplimentPage() {
         'Aktif',
         'Sudah Dipakai',
         'Berlaku s/d',
-        'Masa Berlaku (Bulan)',
+        'Masa Berlaku',
         'ID Payment Buy',
         'Waktu Aktivasi (WIB)',
         'Outlet Pakai',
@@ -679,7 +695,7 @@ export function GcComplimentPage() {
             r.is_active ? 'YA' : 'TIDAK',
             r.has_used ? 'YA' : 'TIDAK',
             r.expired_date || '',
-            r.validity_months ? `${r.validity_months} Bulan` : '',
+            r.validity_months ? `${r.validity_months} Bulan` : r.is_active ? 'Tanggal Khusus' : '',
             r.id_payment_buy || '',
             r.activated_at ? formatDateTimeWib(r.activated_at) : '',
             r.kode_outlet_used
@@ -720,11 +736,39 @@ export function GcComplimentPage() {
     pagination.total_count === 0 ? 0 : (pagination.page - 1) * pagination.page_size + 1
   const endIndex = Math.min(pagination.page * pagination.page_size, pagination.total_count)
   const userTodayStr = getUserTodayStr(userTimeZone)
-  const selectedValidityDays = validityMonths * 30
-  const expectedExpiryDate = addDays(parseISO(userTodayStr), selectedValidityDays)
+  const minCustomDateStr = format(addDays(parseISO(userTodayStr), 1), 'yyyy-MM-dd')
+  const maxCustomDateStr = format(addDays(parseISO(userTodayStr), 120), 'yyyy-MM-dd')
+  const parsedCustomDate =
+    validityMode === 'CUSTOM_DATE' && /^\d{4}-\d{2}-\d{2}$/.test(customExpiredDate)
+      ? parseISO(customExpiredDate)
+      : null
+  const isCustomDateValid = Boolean(
+    parsedCustomDate &&
+      !isNaN(parsedCustomDate.getTime()) &&
+      customExpiredDate >= minCustomDateStr &&
+      customExpiredDate <= maxCustomDateStr
+  )
+  const selectedValidityDays =
+    validityMode === 'CUSTOM_DATE'
+      ? parsedCustomDate && !isNaN(parsedCustomDate.getTime())
+        ? differenceInCalendarDays(parsedCustomDate, parseISO(userTodayStr))
+        : 0
+      : validityMonths * 30
+  const expectedExpiryDate =
+    validityMode === 'CUSTOM_DATE'
+      ? parsedCustomDate && !isNaN(parsedCustomDate.getTime())
+        ? parsedCustomDate
+        : addDays(parseISO(userTodayStr), 1)
+      : addDays(parseISO(userTodayStr), validityMonths * 30)
   const expectedPosBuyAtDate = subDays(expectedExpiryDate, 120)
-  const expectedExpiryOnActivate = format(expectedExpiryDate, 'dd/MMM/yyyy')
-  const expectedPosBuyAtOnActivate = format(expectedPosBuyAtDate, 'dd/MMM/yyyy')
+  const expectedExpiryOnActivate =
+    validityMode === 'CUSTOM_DATE' && !isCustomDateValid
+      ? '-'
+      : format(expectedExpiryDate, 'dd/MMM/yyyy')
+  const expectedPosBuyAtOnActivate =
+    validityMode === 'CUSTOM_DATE' && !isCustomDateValid
+      ? '-'
+      : format(expectedPosBuyAtDate, 'dd/MMM/yyyy')
   const isBusy = generateMutation.isPending || activateMutation.isPending
 
   return (
@@ -1609,19 +1653,22 @@ export function GcComplimentPage() {
               </p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold text-zen-charcoal">
                 Masa Berlaku <span className="text-red-600">*</span>
               </Label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {VALIDITY_MONTH_OPTIONS.map((opt) => {
-                  const isSelected = validityMonths === opt.months
+                  const isSelected = validityMode === 'MONTHS' && validityMonths === opt.months
                   return (
                     <button
                       key={opt.months}
                       type="button"
                       disabled={activateMutation.isPending}
-                      onClick={() => setValidityMonths(opt.months)}
+                      onClick={() => {
+                        setValidityMode('MONTHS')
+                        setValidityMonths(opt.months)
+                      }}
                       className={`rounded-lg border px-2 py-2.5 text-center font-bold text-xs transition-colors ${
                         isSelected
                           ? 'border-zen-moss bg-zen-matcha/15 text-zen-charcoal ring-1 ring-zen-moss'
@@ -1632,7 +1679,63 @@ export function GcComplimentPage() {
                     </button>
                   )
                 })}
+                <button
+                  type="button"
+                  disabled={activateMutation.isPending}
+                  onClick={() => {
+                    setValidityMode('CUSTOM_DATE')
+                    if (
+                      !customExpiredDate ||
+                      customExpiredDate < minCustomDateStr ||
+                      customExpiredDate > maxCustomDateStr
+                    ) {
+                      setCustomExpiredDate(format(addDays(parseISO(userTodayStr), 30), 'yyyy-MM-dd'))
+                    }
+                  }}
+                  className={`col-span-2 sm:col-span-1 rounded-lg border px-2 py-2.5 text-center font-bold text-xs transition-colors flex items-center justify-center gap-1 ${
+                    validityMode === 'CUSTOM_DATE'
+                      ? 'border-zen-moss bg-zen-matcha/15 text-zen-charcoal ring-1 ring-zen-moss'
+                      : 'border-zen-border bg-white dark:bg-zen-stone hover:bg-zen-linen/60 text-zen-charcoal/80'
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span>Pilih Tanggal</span>
+                </button>
               </div>
+
+              {validityMode === 'CUSTOM_DATE' && (
+                <div className="rounded-lg border border-zen-border/80 bg-white dark:bg-zen-stone p-2.5 space-y-1.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <Label htmlFor="activate-custom-expired-date" className="text-[11px] font-semibold text-zen-charcoal">
+                      Tanggal Kadaluarsa Spesifik (Besok s/d Maks. 120 Hari)
+                    </Label>
+                    {isCustomDateValid ? (
+                      <Badge variant="outline" className="bg-zen-matcha/15 text-zen-moss border-zen-moss/40 text-[10px] w-fit">
+                        +{selectedValidityDays} hari dari hari ini
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="bg-red-50 text-red-700 border-red-300 text-[10px] w-fit">
+                        {formatDateOnly(minCustomDateStr)} – {formatDateOnly(maxCustomDateStr)}
+                      </Badge>
+                    )}
+                  </div>
+                  <Input
+                    id="activate-custom-expired-date"
+                    type="date"
+                    min={minCustomDateStr}
+                    max={maxCustomDateStr}
+                    value={customExpiredDate}
+                    disabled={activateMutation.isPending}
+                    onChange={(e) => setCustomExpiredDate(e.target.value)}
+                    className="font-mono bg-white dark:bg-zen-stone border-zen-border text-xs"
+                  />
+                  {!isCustomDateValid && (
+                    <p className="text-[11px] text-red-600">
+                      Pilih tanggal kadaluarsa antara {formatDateOnly(minCustomDateStr)} s/d {formatDateOnly(maxCustomDateStr)} (maksimal 120 hari dari hari ini).
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-zen-border bg-zen-linen/50 dark:bg-black/20 p-3 space-y-1.5 text-[11px]">
@@ -1642,13 +1745,23 @@ export function GcComplimentPage() {
               <div>
                 • Masa Berlaku (`expired_date`):{' '}
                 <strong className="text-zen-moss">
-                  {expectedExpiryOnActivate} ({validityMonths} Bulan / +{selectedValidityDays} hari dari hari ini)
+                  {expectedExpiryOnActivate}{' '}
+                  {validityMode === 'CUSTOM_DATE'
+                    ? isCustomDateValid
+                      ? `(Tanggal Khusus / +${selectedValidityDays} hari dari hari ini)`
+                      : '(Tanggal belum valid)'
+                    : `(${validityMonths} Bulan / +${selectedValidityDays} hari dari hari ini)`}
                 </strong>
               </div>
               <div>
                 • Waktu Beli Sistem POS (`buy_at`, Sync 120 Hari):{' '}
-                <strong>{expectedPosBuyAtOnActivate} 12:00 WIB</strong>
-                {validityMonths < 4 && (
+                <strong>
+                  {expectedPosBuyAtOnActivate !== '-' ? `${expectedPosBuyAtOnActivate} 12:00 WIB` : '-'}
+                </strong>
+                {((validityMode === 'MONTHS' && validityMonths < 4) ||
+                  (validityMode === 'CUSTOM_DATE' &&
+                    isCustomDateValid &&
+                    selectedValidityDays !== 120)) && (
                   <span className="text-zen-charcoal/65"> (waktu aktivasi asli tersimpan di `original_buy_at`)</span>
                 )}
               </div>
@@ -1685,7 +1798,11 @@ export function GcComplimentPage() {
               <Button
                 type="button"
                 size="sm"
-                disabled={activateMutation.isPending || !packNumberInput.trim()}
+                disabled={
+                  activateMutation.isPending ||
+                  !packNumberInput.trim() ||
+                  (validityMode === 'CUSTOM_DATE' && !isCustomDateValid)
+                }
                 onClick={handleConfirmActivate}
                 className="gap-1.5 bg-zen-matcha hover:bg-zen-moss text-white font-semibold"
               >
@@ -1841,9 +1958,11 @@ export function GcComplimentPage() {
                   <span className="block text-[11px] text-zen-charcoal/60">Berlaku s/d (Valid Through)</span>
                   <span className="font-semibold text-zen-charcoal">
                     {detailRow.expired_date
-                      ? `${formatDateOnly(detailRow.expired_date)}${
-                          detailRow.validity_months ? ` (${detailRow.validity_months} Bulan)` : ''
-                        }`
+                      ? `${formatDateOnly(detailRow.expired_date)} (${
+                          detailRow.validity_months
+                            ? `${detailRow.validity_months} Bulan`
+                            : 'Tanggal Khusus'
+                        })`
                       : 'Menunggu aktivasi'}
                   </span>
                 </div>

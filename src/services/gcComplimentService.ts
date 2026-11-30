@@ -121,7 +121,7 @@ export interface ActivateGcComplimentResult {
   buy_at: string
   original_buy_at: string | null
   activated_at: string
-  validity_months: GcComplimentValidityMonths
+  validity_months: GcComplimentValidityMonths | null
   validity_days: number
   expired_date: string
   activated_count: number
@@ -265,17 +265,21 @@ export const gcComplimentService = {
   async activateBatch(
     gcUids: string[],
     packNumber: string,
-    validityMonths: GcComplimentValidityMonths = 1,
-    timezone?: string
+    validityMonths: GcComplimentValidityMonths | null = 1,
+    timezone?: string,
+    expiredDate?: string | null
   ): Promise<ActivateGcComplimentResult> {
     const resolvedTimezone =
       timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta'
 
+    const cleanExpiredDate = expiredDate?.trim() || null
+
     const { data, error } = await supabase.rpc('activate_pos_gc_compliments', {
       p_gc_uids: gcUids,
       p_pack_number: packNumber.trim(),
-      p_validity_months: validityMonths,
+      p_validity_months: cleanExpiredDate ? null : validityMonths,
       p_timezone: resolvedTimezone,
+      p_expired_date: cleanExpiredDate,
     })
 
     if (error) {

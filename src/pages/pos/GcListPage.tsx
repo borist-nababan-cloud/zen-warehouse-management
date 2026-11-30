@@ -139,8 +139,9 @@ function evaluateGcExtensionEligibility(
 ): GcExtensionEligibility {
   const todayUserStr = getUserTodayStr(timeZone)
   const buyDateUserStr = getDateStrInTimeZone(row.buy_at, timeZone)
+  const explicitExpiredStr = row.expired_date ? row.expired_date.slice(0, 10) : null
 
-  if (!buyDateUserStr) {
+  if (!explicitExpiredStr && !buyDateUserStr) {
     return {
       eligible: false,
       reason: 'NO_BUY_AT',
@@ -150,8 +151,9 @@ function evaluateGcExtensionEligibility(
     }
   }
 
-  const posExpiredDate = addDays(parseISO(buyDateUserStr), 120)
-  const posExpiredDateStr = format(posExpiredDate, 'yyyy-MM-dd')
+  const posExpiredDateStr =
+    explicitExpiredStr || format(addDays(parseISO(buyDateUserStr!), 120), 'yyyy-MM-dd')
+  const posExpiredDate = parseISO(posExpiredDateStr)
   const daysSinceExpired = differenceInCalendarDays(parseISO(todayUserStr), posExpiredDate)
 
   if (daysSinceExpired <= 0) {
