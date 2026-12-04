@@ -720,6 +720,11 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
        6. **Under Time**: Pulang sebelum jam kerja berakhir.
        7. **Tidak Absen**: Lupa / tidak melakukan tap absen.
        8. **Ijin Tdk Masuk**: Hari ijin resmi tidak masuk kerja.
+   - **Rekap Treatment Terapis (`ot_pos_trans_master`)**:
+     - Tepat di bawah Matriks Rekap Kehadiran, sistem menampilkan **Total Treatment** (jumlah transaksi selesai pada periode payroll terpilih) dan **Total by Request** (jumlah transaksi permintaan khusus tamu beserta persentasenya terhadap total treatment).
+   - **Guest Rating Terapis (`web_guest_rating_submissions`)**:
+     - Sistem menarik seluruh penilaian tamu (`tr_rate`, skala 1–5) milik terapis pada rentang tanggal periode payroll, mengalikan setiap `tr_rate` dengan **`2`** ke **skala 10**, lalu menghitung rata-rata berdasarkan jumlah transaksi (`trans_id`) yang dinilai (`N`), lengkap dengan padanan bintang (`/ 5`), peringatan bila terdapat rating `< 3★`, serta ringkasan catatan dan tag ulasan tamu.
+     - Nilai Guest Rating disimpan terpisah ke kolom `nilai_guest` sebagai referensi objektif evaluator dan **tidak memengaruhi rumus `Nilai Total Akhir`**.
    - **Integrasi Catatan Kesalahan & Poin Pengurang (`hrd_tr_faults` — Opsi F1)**:
      - Sistem secara otomatis menyeleksi catatan pelanggaran terapis khusus untuk **`kodekaryawan` yang sedang dievaluasi** pada rentang tanggal periode payroll tersebut (tidak digabungkan lintas kompetensi agar skor divisi `BM` dan `RF` tetap terpisah sesuai Opsi F1).
      - Disajikan dalam tabel grid interaktif (Tanggal, Nama Kesalahan, Kategori, Poin Pengurang, Keterangan).
@@ -738,8 +743,12 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
         $$\text{Nilai Total Akhir} = \max\left(0, \frac{\sum \text{Skor Variabel} - \text{Total Poin Pengurang}}{\text{Jumlah Variabel}}\right)$$
         *Contoh*: Jika total 10 variabel menghasilkan skor 70, dan terapis memiliki poin kesalahan $-6$, maka $\text{Nilai Akhir} = (70 - 6) \div 10 = 6.4$.
    - **Kesimpulan & Catatan Evaluator**: Masukkan apresiasi, catatan evaluasi, atau rekomendasi tindakan perbaikan (coaching/training).
-5. **Simpan Dokumen**:
-   - Klik tombol **Simpan Laporan Evaluasi**. Dokumen tersimpan ke tabel `hrd_report_tr` beserta `payrollperiode`, `total_pengurang`, dan `nilai_total` dengan nomor dokumen resmi **`EV-TR-YYMMDD-XXXX`**.
+5. **Validasi Duplikasi & Simpan Dokumen**:
+   - Klik tombol **Simpan Laporan Evaluasi**.
+   - **Pencegahan Laporan Ganda per Periode Payroll:** Sebelum menyimpan, sistem memeriksa apakah laporan untuk kombinasi **`kodekaryawan` + `payrollperiode`** tersebut sudah pernah dibuat:
+     - Jika **belum ada**, laporan baru langsung disimpan dengan nomor dokumen resmi **`EV-TR-YYMMDD-XXXX`**.
+     - Jika **sudah ada**, sistem menampilkan notifikasi peringatan beserta dialog konfirmasi ringkasan laporan sebelumnya: pilih **Ya, Perbarui Laporan** untuk memperbarui laporan tersebut (dan membersihkan duplikat historis bila ada) atau **Tidak, Batalkan** untuk menjaga isian formulir tanpa mengubah data lama. Dengan demikian, tiap terapis hanya memiliki **1 laporan per periode payroll**.
+   - **Data yang Tersimpan Otomatis ke `hrd_report_tr`:** Selain `payrollperiode`, `total_pengurang`, `nilai_total`, dan `kesimpulan`, sistem juga menyimpan `nilai_guest` (`NUMERIC(5,2)`), `rekap_kehadiran` (hanya mencatat item kehadiran yang bernilai `> 0`, atau otomatis terisi **`"Rekap Absensi 100%"`** apabila seluruh 8 metrik absensi bernilai `0`), `total_treatment`, dan `total_by_request`.
 
 ---
 
@@ -753,25 +762,31 @@ Modul rekapitulasi evaluasi terapis per periode payroll dengan transparansi data
 2. **Alur Kerja Pemilihan Data 2 Langkah (Step-by-Step Flow)**:
    - **Langkah 1 (Pilih Cabang Outlet)**: Pilih cabang spesifik atau opsi **`SEMUA OUTLET (NASIONAL)`**.
    - **Langkah 2 (Pilih Periode Payroll)**: Dropdown dinamis dari `hrd_report_tr.payrollperiode` yang memuat rentang tanggal periode payroll (misal: `2026-10-21 s/d 2026-11-20 (2026102120)`).
-   - **Pencarian Cepat**: Filter instan berdasarkan nama terapis, kode TR, ID karyawan, atau nama cabang.
+   - **Pencarian Cepat & Komponen Pengurutan Tabel (`Urutkan Tabel`)**:
+     - Filter instan berdasarkan nama terapis, kode TR, ID karyawan, atau nama cabang.
+     - Bar **Urutkan Tabel** memungkinkan pengurutan grid laporan berdasarkan **Pengurang**, **Guest Rating**, **Total Treatment**, **Total Request**, dan **Nilai Total** dengan pilihan arah **`ASC`** (terkecil ke terbesar) atau **`DESC`** (terbesar ke terkecil), serta tombol **Reset**. Pengguna juga dapat mengklik langsung header kolom **Pengurang**, **Guest Rating**, dan **Nilai Total**. Urutan aktif ikut diterapkan saat mencetak laporan A4 utama.
 3. **Tabel Rekapitulasi Evaluasi (Grid Table)**:
    - **Terapis**: Menampilkan avatar foto profil resmi staf (`foto_url`) yang dapat diklik untuk zoom, nama terapis, dan nomor dokumen evaluasi.
    - **Kode & ID Karyawan**: Kolom `kodekaryawan` dan `idkaryawan`.
    - **Outlet Cabang**: Kolom dinamis `kode_outlet` & `name_outlet` yang otomatis muncul saat memilih `SEMUA OUTLET`.
+   - **Kehadiran**: Menampilkan lencana hijau **`✓ Rekap Absensi 100%`** bila nol ketidakhadiran/keterlambatan, atau ringkasan metrik kehadiran yang bernilai `> 0`.
+   - **Treatment / Req**: Menampilkan `Total Treatment` beserta jumlah dan persentase `By Request`.
    - **Total Pengurang**: Poin demerit pelanggaran SOP (lencana merah jika $> 0$).
+   - **Guest Rating**: Menampilkan rata-rata penilaian tamu skala 10 (`★ X.XX / 10`, atau `-` bila belum ada ulasan).
    - **Nilai Total**: Skor performa akhir (skala 1–10) dengan lencana warna predikat (Hijau $\ge 8.5$, Biru $\ge 7.0$, Kuning $\ge 5.0$, Merah $< 5.0$).
    - **Kesimpulan**: Rangkuman catatan dari evaluator.
    - **Diperbarui Oleh & Waktu Update**: Menampilkan nama staf evaluator (`users_profile.full_name`) dan timestamp pembaruan.
    - **Aksi (Lihat Rincian)**: Klik tombol **Lihat Rincian** untuk membuka modal audit komprehensif.
 4. **Modal Lihat Rincian (View Details)**:
-   - **Header Profil Terapis**: Foto profil $64\times64\text{ px}$ (zoomable), nama lengkap, NIK/ID, kode TR, departemen, outlet penempatan, skor akhir, dan total poin pengurang.
+   - **Header Profil Terapis**: Foto profil $64\times64\text{ px}$ (zoomable), nama lengkap, NIK/ID, kode TR, departemen, outlet penempatan, skor akhir, total poin pengurang, dan **Guest Rating** (`★ X.XX / 10`).
+   - **Strip Ringkasan Kinerja & Kehadiran**: Menampilkan 3 kartu ringkasan tepat di bawah header profil: **Rekap Kehadiran**, **Total Treatment**, dan **Total by Request** (beserta persentase).
    - **Bagian 1: Rincian Variabel Evaluasi**: Tabel skor variabel (`hrd_report_tr_detail`) yang dikelompokkan rapi per kategori master, menampilkan nilai per variabel dan catatan khusus.
    - **Bagian 2: Riwayat Insiden Pelanggaran SOP (`hrd_tr_faults`)**: Menampilkan seluruh catatan kesalahan terapis pada rentang tanggal periode evaluasi terpilih (Tanggal, Jenis Kesalahan, Kategori, Poin Pengurang, dan Kronologi) atau banner hijau *"✓ Nihil Pelanggaran"*.
    - **Bagian 3: Kesimpulan & Rekomendasi Evaluator**: Catatan arahan evaluasi.
    - **Audit Footer**: Informasi petugas pengubah dan waktu pembaruan.
 5. **Mode Cetak Standar Zen A4 (Dual Print Mode)**:
-   - **Cetak Laporan Utama**: Klik tombol **Cetak Laporan** di header utama untuk menghasilkan rekapitulasi tabel evaluasi seluruh terapis format A4 standar Zen (`printReportA4`), lengkap dengan kop Zen resmi, alamat cabang / `ALL OUTLET`, tanggal cetak, status periode payroll, kartu KPI, dan 3 kolom tanda tangan (*Dibuat Oleh*, *Mengetahui Manager Cabang*, dan *Disetujui HR Holding*).
-   - **Cetak Lembar Evaluasi Personal**: Klik tombol **Cetak Lembar Evaluasi** di dalam modal rincian untuk menghasilkan lembar rapor evaluasi perorangan terapis format A4 standar Zen (`printTherapistEvaluationA4`) lengkap dengan foto profil terapis, skor akhir, rincian per kategori, riwayat insiden SOP, kesimpulan, dan 3 kolom tanda tangan (*Terapis yang Dinilai*, *Evaluator / Penilai*, dan *Mengetahui Manager Cabang / HR*).
+   - **Cetak Laporan Utama**: Klik tombol **Cetak Laporan** di header utama untuk menghasilkan rekapitulasi tabel evaluasi seluruh terapis format A4 standar Zen (`printReportA4`), lengkap dengan kop Zen resmi, alamat cabang / `ALL OUTLET`, tanggal cetak, status periode payroll, metadata urutan aktif, kartu KPI (termasuk **Rata-rata Guest Rating**), kolom **Kehadiran**, **Treat / Req**, **Guest Rating**, serta 3 kolom tanda tangan (*Dibuat Oleh*, *Mengetahui Manager Cabang*, dan *Disetujui HR Holding*).
+   - **Cetak Lembar Evaluasi Personal**: Klik tombol **Cetak Lembar Evaluasi** di dalam modal rincian untuk menghasilkan lembar rapor evaluasi perorangan terapis format A4 standar Zen (`printTherapistEvaluationA4`) lengkap dengan foto profil terapis, skor akhir, **Guest Rating**, strip ringkasan **Rekap Kehadiran / Total Treatment / Total by Request**, rincian per kategori, riwayat insiden SOP, kesimpulan, dan 3 kolom tanda tangan (*Terapis yang Dinilai*, *Evaluator / Penilai*, dan *Mengetahui Manager Cabang / HR*).
 
 ---
 
@@ -1033,6 +1048,7 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
      - **Filter Departemen (`ALL | BM | RF`):** Mode **`ALL`** menerapkan **Opsi D1** (menggabungkan baris terapis Dual Kompetensi menjadi satu baris unik berbasis ID Utama agar tidak tampil ganda); mode **`BM`** dan **`RF`** menyaring terapis per divisi masing-masing.
      - **Bilahan Layanan (*Dual-Segment Bar*) & Status Sibuk:** Setiap transaksi `ot_pos_trans_master` dirender sesuai rentang `start_time` hingga `adjusted_end_time` menjadi 2 segmen: segmen utama berisi nama tamu, kamar (`Rm`), lencana **`REQ`**, serta daftar nama layanan **`BJ` & `BA`** (`produk_jasa_nama` dari `ot_pos_trans_detail`), diikuti segmen **Ekor Jeda Istirahat (+RF/+BM)**. Tersedia pula garis penanda waktu berjalan, ringkasan jumlah terapis **`sibuk`** di tiap header jam, dan sinkronisasi **Auto-Refresh (60 dtk)**.
    - **Tab 3 — `Flow Kemarin`:** Menampilkan alur pembagian tamu hari kemarin (WIB) beserta sub-tab `Flow BM (TB)` & `Flow RF (TR)` untuk evaluasi rotasi giliran.
+   - **Header Tabel Beku (*Freeze Header 2D*):** Seluruh tabel grid pada Tab 1 (`Hari Ini Per Tamu`), Tab 2 (`Hari Ini Per Jam` Gantt Timeline), dan Tab 3 (`Flow Kemarin`) membekukan baris header di bagian atas layar saat digulir ke bawah sekaligus menjaga kolom `Terapis` menempel di kiri saat digulir ke samping.
 3. **Kolom `No. Urut`, Kolom `Jadwal`, Pengurutan Berjenjang & Warna Pastel:**
    - Pada Tab 1 & Tab 3, kolom `Group` disembunyikan, kolom `Slot` diganti menjadi **`No. Urut`**, dan kolom baru **`Jadwal`** ditempatkan tepat sebelum kolom **`Absen`**.
    - **Kolom `Jadwal`:** Mengambil data dari `hrd_jadwal_harian` (memprioritaskan `hrd_jadwal_harian.jmasuk`), `hrd_master_shift` (`namashift`), `hrd_presensi_cuti`, dan `hrd_presensi_ijin` melalui ID kanonis terapis (**terapis Dual Kompetensi mewarisi jadwal, cuti/ijin, dan absen dari ID Utama `primary_kodekaryawan`**):

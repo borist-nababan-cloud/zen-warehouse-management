@@ -11,6 +11,9 @@ import {
   CreateHrdReportKpiPayload,
   HrdPayrollDetailItem,
   HrdPayrollAttendance,
+  HrdTherapistTreatmentSummary,
+  HrdTherapistGuestRatingItem,
+  HrdTherapistGuestRatingSummary,
   HrdTrFault,
   HrdKpiFault,
 } from '@/types/hrd';
@@ -56,7 +59,7 @@ async function fetchRecentEvaluationsFromTable<T>(
 ): Promise<T[]> {
   const { data, error } = await supabase
     .from(table)
-    .select('uid, kode_report, tanggal_report, nilai_total, kesimpulan, created_at')
+    .select('uid, kode_report, tanggal_report, payrollperiode, nilai_total, kesimpulan, created_at')
     .eq('kodekaryawan', kodekaryawan)
     .order('tanggal_report', { ascending: false })
     .order('created_at', { ascending: false })
@@ -124,7 +127,12 @@ async function createEvaluationInTables<TResult>(
     total_pengurang: Number(payload.total_pengurang) || 0,
     nilai_total: finalScore,
     kesimpulan: payload.kesimpulan?.trim() || null,
-    nilai_guest: 0,
+    nilai_guest:
+      'nilai_guest' in payload &&
+      payload.nilai_guest !== undefined &&
+      Number.isFinite(Number(payload.nilai_guest))
+        ? Number(Number(payload.nilai_guest).toFixed(2))
+        : 0,
     catatan_auto: null,
     created_by: userId || null,
     update_by: userId || null,
@@ -132,6 +140,12 @@ async function createEvaluationInTables<TResult>(
 
   if (config.headerTable === 'hrd_report_kpi') {
     headerInsert.departemen = config.departemen || null;
+  }
+  if (config.headerTable === 'hrd_report_tr') {
+    const trPayload = payload as CreateHrdReportTrPayload;
+    headerInsert.rekap_kehadiran = trPayload.rekap_kehadiran?.trim() || null;
+    headerInsert.total_treatment = Math.max(0, Math.trunc(Number(trPayload.total_treatment) || 0));
+    headerInsert.total_by_request = Math.max(0, Math.trunc(Number(trPayload.total_by_request) || 0));
   }
 
   const { data: header, error: headerError } = await supabase
@@ -147,7 +161,7 @@ async function createEvaluationInTables<TResult>(
     variable_id: item.variable_id,
     nama_variable: item.nama_variable,
     nama_kategori: item.nama_kategori,
-    nilai_variable: Number(item.nilai_variable) || 5,
+    nilai_variable: Number.isFinite(Number(item.nilai_variable)) ? Number(item.nilai_variable) : 5,
     catatan_variable: item.catatan_variable?.trim() || null,
   }));
 
@@ -158,6 +172,137 @@ async function createEvaluationInTables<TResult>(
   if (detailError) throw detailError;
 
   return header as TResult;
+}
+
+async function updateEvaluationInTables<TResult>(
+  config: {
+    headerTable: 'hrd_report_tr' | 'hrd_report_kpi';
+    detailTable: 'hrd_report_tr_detail' | 'hrd_report_kpi_detail';
+    departemen?: string | null;
+  },
+  reportUid: string,
+  payload: CreateHrdReportTrPayload | CreateHrdReportKpiPayload,
+  userId?: string,
+  extraDuplicateUids: string[] = []
+): Promise<TResult> {
+  if (!reportUid) {
+    throw new Error('ID laporan evaluasi tidak valid');
+  }
+  if (!payload.items || payload.items.length === 0) {
+    throw new Error('Daftar variabel penilaian tidak boleh kosong');
+  }
+
+  const totalScore = payload.items.reduce((acc, item) => acc + (Number(item.nilai_variable) || 0), 0);
+  const averageScore = Number((totalScore / payload.items.length).toFixed(2));
+  const finalScore = payload.nilai_total !== undefined ? Number(payload.nilai_total) : averageScore;
+
+  // A. Ambil ID detail lama sebelum menyisipkan detail baru (zero-data-loss)
+  const { data: oldDetails, error: oldDetailsError } = await supabase
+    .from(config.detailTable)
+    .select('uid')
+    .eq('report_id', reportUid);
+
+  if (oldDetailsError) throw oldDetailsError;
+  const oldDetailUids = (oldDetails || []).map((d: { uid: string }) => d.uid).filter(Boolean);
+
+  // B. Siapkan data pembaruan header tanpa menimpa kode_report, created_by, created_at, nilai_guest, catatan_auto
+  const now = new Date();
+  const headerUpdate: Record<string, unknown> = {
+    tanggal_report: payload.tanggal_report || now.toISOString().split('T')[0],
+    kode_outlet: payload.kode_outlet,
+    kodekaryawan: payload.kodekaryawan,
+    payrollperiode: payload.payrollperiode || null,
+    total_pengurang: Number(payload.total_pengurang) || 0,
+    nilai_total: finalScore,
+    kesimpulan: payload.kesimpulan?.trim() || null,
+    update_by: userId || null,
+    update_at: now.toISOString(),
+  };
+
+  if (config.headerTable === 'hrd_report_kpi') {
+    headerUpdate.departemen = config.departemen || null;
+  }
+  if (
+    'nilai_guest' in payload &&
+    payload.nilai_guest !== undefined &&
+    Number.isFinite(Number(payload.nilai_guest))
+  ) {
+    headerUpdate.nilai_guest = Number(Number(payload.nilai_guest).toFixed(2));
+  }
+  if (config.headerTable === 'hrd_report_tr') {
+    const trPayload = payload as CreateHrdReportTrPayload;
+    if (trPayload.rekap_kehadiran !== undefined) {
+      headerUpdate.rekap_kehadiran = trPayload.rekap_kehadiran?.trim() || null;
+    }
+    if (trPayload.total_treatment !== undefined) {
+      headerUpdate.total_treatment = Math.max(0, Math.trunc(Number(trPayload.total_treatment) || 0));
+    }
+    if (trPayload.total_by_request !== undefined) {
+      headerUpdate.total_by_request = Math.max(0, Math.trunc(Number(trPayload.total_by_request) || 0));
+    }
+  }
+
+  // C. Sisipkan baris detail baru terlebih dahulu
+  const detailRecords = payload.items.map((item) => ({
+    report_id: reportUid,
+    variable_id: item.variable_id,
+    nama_variable: item.nama_variable,
+    nama_kategori: item.nama_kategori,
+    nilai_variable: Number.isFinite(Number(item.nilai_variable)) ? Number(item.nilai_variable) : 5,
+    catatan_variable: item.catatan_variable?.trim() || null,
+  }));
+
+  const { data: insertedDetails, error: insertDetailError } = await supabase
+    .from(config.detailTable)
+    .insert(detailRecords)
+    .select('uid');
+
+  if (insertDetailError) throw insertDetailError;
+
+  // D. Perbarui header; lakukan rollback detail baru jika update header gagal
+  const { data: updatedHeader, error: headerError } = await supabase
+    .from(config.headerTable)
+    .update(headerUpdate)
+    .eq('uid', reportUid)
+    .select()
+    .single();
+
+  if (headerError) {
+    const insertedUids = (insertedDetails || []).map((d: { uid: string }) => d.uid).filter(Boolean);
+    if (insertedUids.length > 0) {
+      try {
+        await supabase.from(config.detailTable).delete().in('uid', insertedUids);
+      } catch (rollbackErr) {
+        console.warn('Rollback detail baru gagal:', rollbackErr);
+      }
+    }
+    throw headerError;
+  }
+
+  // E. Hapus baris detail lama
+  if (oldDetailUids.length > 0) {
+    const { error: deleteOldError } = await supabase
+      .from(config.detailTable)
+      .delete()
+      .in('uid', oldDetailUids);
+
+    if (deleteOldError) throw deleteOldError;
+  }
+
+  // F. Bersihkan duplikat header historis lain pada periode yang sama (jika ada)
+  const filteredExtraUids = Array.from(new Set(extraDuplicateUids)).filter(
+    (uid) => uid && uid !== reportUid
+  );
+  if (filteredExtraUids.length > 0) {
+    const { error: deleteDupError } = await supabase
+      .from(config.headerTable)
+      .delete()
+      .in('uid', filteredExtraUids);
+
+    if (deleteDupError) throw deleteDupError;
+  }
+
+  return updatedHeader as TResult;
 }
 
 async function fetchPayrollPeriodsFromTable(
@@ -662,8 +807,30 @@ export const hrdEvaluationService = {
   },
 
   // ==========================================
-  // 5. CREATE EVALUATION
+  // 5. CREATE & UPDATE EVALUATION
   // ==========================================
+  async findExistingEvaluationsByPeriod(
+    kodekaryawan: string,
+    payrollperiode: string
+  ): Promise<HrdReportTr[]> {
+    const cleanKode = (kodekaryawan || '').trim();
+    const cleanPeriod = (payrollperiode || '').trim();
+    if (!cleanKode || !cleanPeriod) return [];
+
+    const { data, error } = await supabase
+      .from('hrd_report_tr')
+      .select(
+        'uid, kode_report, tanggal_report, kode_outlet, kodekaryawan, payrollperiode, total_pengurang, nilai_total, kesimpulan, nilai_guest, rekap_kehadiran, total_treatment, total_by_request, catatan_auto, created_by, created_at, update_by, update_at'
+      )
+      .eq('kodekaryawan', cleanKode)
+      .eq('payrollperiode', cleanPeriod)
+      .order('update_at', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return attachUserProfileNames((data || []) as HrdReportTr[]);
+  },
+
   async createEvaluation(payload: CreateHrdReportTrPayload, userId?: string): Promise<HrdReportTr> {
     return createEvaluationInTables<HrdReportTr>(
       {
@@ -673,6 +840,24 @@ export const hrdEvaluationService = {
       },
       payload,
       userId
+    );
+  },
+
+  async updateEvaluation(
+    reportUid: string,
+    payload: CreateHrdReportTrPayload,
+    userId?: string,
+    extraDuplicateUids: string[] = []
+  ): Promise<HrdReportTr> {
+    return updateEvaluationInTables<HrdReportTr>(
+      {
+        headerTable: 'hrd_report_tr',
+        detailTable: 'hrd_report_tr_detail',
+      },
+      reportUid,
+      payload,
+      userId,
+      extraDuplicateUids
     );
   },
 
@@ -827,6 +1012,139 @@ export const hrdEvaluationService = {
     endDate: string
   ): Promise<HrdTrFault[]> {
     return fetchFaultsByDateRangeFromTable<HrdTrFault>('hrd_tr_faults', kodekaryawan, startDate, endDate);
+  },
+
+  async getTherapistTreatmentSummaryByDateRange(
+    kodekaryawan: string,
+    startDate: string,
+    endDate: string
+  ): Promise<HrdTherapistTreatmentSummary> {
+    const cleanKode = (kodekaryawan || '').trim();
+    if (!cleanKode || !startDate || !endDate) {
+      return { totalTreatment: 0, totalByRequest: 0 };
+    }
+
+    const completedStatuses = ['PAID', 'CHECKOUT', 'FINISHED'];
+
+    const [totalRes, requestRes] = await Promise.all([
+      supabase
+        .from('ot_pos_trans_master')
+        .select('trans_id', { count: 'exact', head: true })
+        .eq('kodekaryawan', cleanKode)
+        .gte('tanggal', startDate)
+        .lte('tanggal', endDate)
+        .in('status_trans', completedStatuses)
+        .gt('subtotal', 0),
+      supabase
+        .from('ot_pos_trans_master')
+        .select('trans_id', { count: 'exact', head: true })
+        .eq('kodekaryawan', cleanKode)
+        .gte('tanggal', startDate)
+        .lte('tanggal', endDate)
+        .in('status_trans', completedStatuses)
+        .gt('subtotal', 0)
+        .ilike('byrequest', 'Y'),
+    ]);
+
+    if (totalRes.error) {
+      console.warn('Error fetching therapist total treatment:', totalRes.error);
+      throw totalRes.error;
+    }
+    if (requestRes.error) {
+      console.warn('Error fetching therapist byrequest count:', requestRes.error);
+      throw requestRes.error;
+    }
+
+    return {
+      totalTreatment: totalRes.count ?? 0,
+      totalByRequest: requestRes.count ?? 0,
+    };
+  },
+
+  async getTherapistGuestRatingSummaryByDateRange(
+    kodekaryawan: string,
+    startDate: string,
+    endDate: string
+  ): Promise<HrdTherapistGuestRatingSummary> {
+    const cleanKode = (kodekaryawan || '').trim();
+    if (!cleanKode || !startDate || !endDate) {
+      return {
+        ratedCount: 0,
+        averageScore10: 0,
+        averageStar5: 0,
+        badRatingCount: 0,
+        items: [],
+      };
+    }
+
+    const pageSize = 1000;
+    const rawRows: any[] = [];
+    let from = 0;
+
+    while (true) {
+      const { data, error } = await supabase
+        .from('web_guest_rating_submissions')
+        .select('uid, trans_id, tanggal, tr_rate, tr_tags, tr_notes, is_bad_rating, submitted_at')
+        .eq('kodekaryawan', cleanKode)
+        .gte('tanggal', startDate)
+        .lte('tanggal', endDate)
+        .order('tanggal', { ascending: false })
+        .order('submitted_at', { ascending: false })
+        .range(from, from + pageSize - 1);
+
+      if (error) {
+        console.warn('Error fetching therapist guest ratings:', error);
+        throw error;
+      }
+
+      const batch = data || [];
+      rawRows.push(...batch);
+      if (batch.length < pageSize) break;
+      from += pageSize;
+    }
+
+    const seenKeys = new Set<string>();
+    const items: HrdTherapistGuestRatingItem[] = [];
+    let sumRaw = 0;
+    let sumScaled = 0;
+
+    for (const row of rawRows) {
+      const rawRate = Number(row.tr_rate);
+      if (!Number.isFinite(rawRate) || rawRate <= 0) continue;
+
+      const cleanTransId = row.trans_id ? String(row.trans_id).trim() : '';
+      const dedupKey = cleanTransId || String(row.uid);
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      const scaledRate = Number((rawRate * 2).toFixed(2));
+      sumRaw += rawRate;
+      sumScaled += scaledRate;
+
+      items.push({
+        uid: String(row.uid),
+        trans_id: cleanTransId || null,
+        tanggal: row.tanggal || null,
+        tr_rate: rawRate,
+        scaled_rate: scaledRate,
+        tr_tags: Array.isArray(row.tr_tags) ? row.tr_tags : [],
+        tr_notes: row.tr_notes || null,
+        is_bad_rating: Boolean(row.is_bad_rating) || rawRate < 3,
+      });
+    }
+
+    const ratedCount = items.length;
+    const averageScore10 = ratedCount > 0 ? Number((sumScaled / ratedCount).toFixed(2)) : 0;
+    const averageStar5 = ratedCount > 0 ? Number((sumRaw / ratedCount).toFixed(2)) : 0;
+    const badRatingCount = items.filter((it) => it.tr_rate < 3).length;
+
+    return {
+      ratedCount,
+      averageScore10,
+      averageStar5,
+      badRatingCount,
+      items,
+    };
   },
 
   async getEmployeeKpiFaultsByDateRange(

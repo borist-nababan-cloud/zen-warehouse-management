@@ -681,6 +681,7 @@ interface EvaluationPrintLabels {
     subjectSigTitle: string
     footerText: string
     deptFallback: string
+    showGuestRating?: boolean
 }
 
 async function printIndividualEvaluationSheetA4(
@@ -711,6 +712,7 @@ async function printIndividualEvaluationSheetA4(
         : report.payrollperiode || formatReportPrintDate(report.tanggal_report)
 
     const finalScore = Number(report.nilai_total) || 0
+    const guestScore = Number(report.nilai_guest) || 0
     let predikatText = 'Cukup'
     let scoreColor = '#d97706'
     if (finalScore >= 8.5) {
@@ -1104,8 +1106,44 @@ async function printIndividualEvaluationSheetA4(
                     <div style="font-size: 9px; color: ${report.total_pengurang ? '#b91c1c' : '#15803d'}; font-weight: 700; margin-top: 3px;">
                         ${report.total_pengurang ? `Pengurang: -${report.total_pengurang} Poin` : escapeHtml(labels.nilDeductionText)}
                     </div>
+                    ${labels.showGuestRating ? `
+                    <div style="font-size: 9px; color: ${guestScore > 0 ? '#b45309' : '#64748b'}; font-weight: 700; margin-top: 3px;">
+                        ${guestScore > 0 ? `★ Guest Rating: ${guestScore.toFixed(2)} / 10` : 'Guest Rating: -'}
+                    </div>
+                    ` : ''}
                 </div>
             </div>
+
+            ${labels.showGuestRating ? (() => {
+                const trReport = report as HrdReportTr
+                const attendanceText = trReport.rekap_kehadiran || '-'
+                const isPerfectAttendance = attendanceText === 'Rekap Absensi 100%'
+                const totalTreatment = Number(trReport.total_treatment) || 0
+                const totalByRequest = Number(trReport.total_by_request) || 0
+                const reqPct = totalTreatment > 0 ? ((totalByRequest / totalTreatment) * 100).toFixed(1) : null
+                return `
+                <div style="display: flex; gap: 8px; margin-bottom: 12px; page-break-inside: avoid;">
+                    <div style="flex: 1.4; padding: 7px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <div style="font-size: 8.5px; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 2px;">Rekap Kehadiran</div>
+                        <div style="font-size: 9.5px; font-weight: 700; color: ${isPerfectAttendance ? '#15803d' : '#1e293b'}; line-height: 1.3;">
+                            ${escapeHtml(attendanceText)}
+                        </div>
+                    </div>
+                    <div style="flex: 0.8; padding: 7px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <div style="font-size: 8.5px; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 2px;">Total Treatment</div>
+                        <div style="font-size: 12px; font-weight: 800; color: #0f172a;">
+                            ${totalTreatment.toLocaleString('id-ID')} <span style="font-size: 9px; font-weight: 600; color: #64748b;">Treatment</span>
+                        </div>
+                    </div>
+                    <div style="flex: 0.8; padding: 7px 10px; background: #f7fee7; border: 1px solid #bef264; border-radius: 6px;">
+                        <div style="font-size: 8.5px; text-transform: uppercase; color: #4d7c0f; font-weight: 700; margin-bottom: 2px;">Total by Request</div>
+                        <div style="font-size: 12px; font-weight: 800; color: #4d7c0f;">
+                            ${totalByRequest.toLocaleString('id-ID')} <span style="font-size: 9px; font-weight: 600; color: #64748b;">Request${reqPct !== null ? ` (${reqPct}%)` : ''}</span>
+                        </div>
+                    </div>
+                </div>
+                `
+            })() : ''}
 
             <!-- Section 1: Scored Variables -->
             <div class="section-title">
@@ -1218,6 +1256,7 @@ export async function printTherapistEvaluationA4(options: TherapistEvaluationPri
         subjectSigTitle: 'Terapis yang Dinilai',
         footerText: 'Dokumen Resmi Zen Family Spa & Reflexology — Lembar Evaluasi TR',
         deptFallback: 'TR',
+        showGuestRating: true,
     })
 }
 

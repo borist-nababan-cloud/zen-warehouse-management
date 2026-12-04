@@ -74,6 +74,9 @@ export interface HrdReportTr {
   nilai_total: number;
   kesimpulan?: string | null;
   nilai_guest: number;
+  rekap_kehadiran?: string | null;
+  total_treatment?: number;
+  total_by_request?: number;
   catatan_auto?: string | null;
   created_by?: string | null;
   created_at: string;
@@ -128,6 +131,10 @@ export interface CreateHrdReportTrPayload {
   payrollperiode?: string | null;
   total_pengurang?: number;
   nilai_total?: number;
+  nilai_guest?: number;
+  rekap_kehadiran?: string | null;
+  total_treatment?: number;
+  total_by_request?: number;
   kesimpulan?: string | null;
   items: {
     variable_id: string;
@@ -158,6 +165,30 @@ export interface HrdPayrollDetailItem {
   attendance?: HrdPayrollAttendance;
   startDate?: string;
   endDate?: string;
+}
+
+export interface HrdTherapistTreatmentSummary {
+  totalTreatment: number;
+  totalByRequest: number;
+}
+
+export interface HrdTherapistGuestRatingItem {
+  uid: string;
+  trans_id: string | null;
+  tanggal: string | null;
+  tr_rate: number;
+  scaled_rate: number;
+  tr_tags: string[];
+  tr_notes: string | null;
+  is_bad_rating: boolean;
+}
+
+export interface HrdTherapistGuestRatingSummary {
+  ratedCount: number;
+  averageScore10: number;
+  averageStar5: number;
+  badRatingCount: number;
+  items: HrdTherapistGuestRatingItem[];
 }
 
 export type FaultCategory = 'Ringan' | 'Sedang' | 'Berat';
@@ -260,6 +291,9 @@ export interface HrdReportKpi {
   nilai_total: number;
   kesimpulan?: string | null;
   nilai_guest: number;
+  rekap_kehadiran?: string | null;
+  total_treatment?: number;
+  total_by_request?: number;
   catatan_auto?: string | null;
   created_by?: string | null;
   created_at: string;

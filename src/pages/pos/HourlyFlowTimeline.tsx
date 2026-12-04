@@ -827,11 +827,11 @@ export function HourlyFlowTimeline({
       </div>
 
       {/* Grid Timeline Gantt */}
-      <div className="overflow-x-auto">
+      <div className="relative max-h-[calc(100dvh-260px)] min-h-[320px] overflow-auto overscroll-contain">
         <div className="min-w-fit">
           {/* Header Row */}
-          <div className="flex border-b border-zen-border bg-zen-linen/90 dark:bg-zen-stone/90">
-            <div className="sticky left-0 z-20 w-[265px] sm:w-[295px] shrink-0 bg-zen-linen dark:bg-zen-stone px-2.5 py-2 shadow-[1px_0_0_0_var(--color-zen-border)] flex items-center justify-between gap-2">
+          <div className="sticky top-0 z-30 flex border-b border-zen-border bg-zen-linen dark:bg-zen-stone shadow-[0_1px_0_0_var(--color-zen-border)]">
+            <div className="sticky left-0 z-40 w-[265px] sm:w-[295px] shrink-0 bg-zen-linen dark:bg-zen-stone px-2.5 py-2 shadow-[1px_0_0_0_var(--color-zen-border)] flex items-center justify-between gap-2">
               <span className="font-bold text-xs text-zen-charcoal">
                 Terapis ({activeRows.length})
               </span>

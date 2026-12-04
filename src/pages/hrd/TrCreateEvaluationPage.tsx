@@ -9,7 +9,11 @@ import {
   HrdReportTr,
   HrdEmployeeSimple,
   HrdPayrollDetailItem,
+  HrdPayrollAttendance,
+  HrdTherapistTreatmentSummary,
+  HrdTherapistGuestRatingSummary,
   HrdTrFault,
+  CreateHrdReportTrPayload,
 } from '@/types/hrd';
 import {
   UserCheck,
@@ -24,7 +28,12 @@ import {
   Clock,
   CalendarRange,
   ShieldAlert,
-  FileText
+  FileText,
+  AlertTriangle,
+  Activity,
+  HeartHandshake,
+  Star,
+  MessageSquare
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -37,6 +46,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 
@@ -74,6 +84,19 @@ export function TrCreateEvaluationPage() {
   const [loadingPayrolls, setLoadingPayrolls] = useState<boolean>(false);
   const [periodFaults, setPeriodFaults] = useState<HrdTrFault[]>([]);
   const [loadingFaults, setLoadingFaults] = useState<boolean>(false);
+  const [treatmentSummary, setTreatmentSummary] = useState<HrdTherapistTreatmentSummary>({
+    totalTreatment: 0,
+    totalByRequest: 0,
+  });
+  const [loadingTreatmentSummary, setLoadingTreatmentSummary] = useState<boolean>(false);
+  const [guestRatingSummary, setGuestRatingSummary] = useState<HrdTherapistGuestRatingSummary>({
+    ratedCount: 0,
+    averageScore10: 0,
+    averageStar5: 0,
+    badRatingCount: 0,
+    items: [],
+  });
+  const [loadingGuestRating, setLoadingGuestRating] = useState<boolean>(false);
 
   // 3 Latest Evaluations
   const [recentEvaluations, setRecentEvaluations] = useState<HrdReportTr[]>([]);
@@ -89,6 +112,11 @@ export function TrCreateEvaluationPage() {
   const [loadingInitial, setLoadingInitial] = useState<boolean>(true);
   const [loadingTherapists, setLoadingTherapists] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  // Duplicate evaluation confirmation state (same kodekaryawan + payrollperiode)
+  const [duplicateDialogOpen, setDuplicateDialogOpen] = useState<boolean>(false);
+  const [existingEvaluations, setExistingEvaluations] = useState<HrdReportTr[]>([]);
+  const [pendingPayload, setPendingPayload] = useState<CreateHrdReportTrPayload | null>(null);
 
   // 1. Initial Load: Outlets & Active Variables with Categories
   useEffect(() => {
@@ -183,6 +211,14 @@ export function TrCreateEvaluationPage() {
       setPayrolls([]);
       setSelectedPayrollPeriod('');
       setPeriodFaults([]);
+      setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
+      setGuestRatingSummary({
+        ratedCount: 0,
+        averageScore10: 0,
+        averageStar5: 0,
+        badRatingCount: 0,
+        items: [],
+      });
       return;
     }
 
@@ -204,6 +240,14 @@ export function TrCreateEvaluationPage() {
         setPayrolls([]);
         setSelectedPayrollPeriod('');
         setPeriodFaults([]);
+        setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
+        setGuestRatingSummary({
+          ratedCount: 0,
+          averageScore10: 0,
+          averageStar5: 0,
+          badRatingCount: 0,
+          items: [],
+        });
 
         const primaryKode = selectedTherapistObj?.primary_kodekaryawan || null;
         const payrollTargetKode = primaryKode || selectedKaryawan;
@@ -259,6 +303,101 @@ export function TrCreateEvaluationPage() {
 
     fetchFaults();
   }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+
+  // 4B. When Selected Payroll changes: Fetch Total Treatment & Total by Request from ot_pos_trans_master
+  useEffect(() => {
+    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
+      setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
+      setLoadingTreatmentSummary(false);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchTreatmentSummary = async () => {
+      try {
+        setLoadingTreatmentSummary(true);
+        const summary = await hrdEvaluationService.getTherapistTreatmentSummaryByDateRange(
+          selectedKaryawan,
+          selectedPayroll.startDate!,
+          selectedPayroll.endDate!
+        );
+        if (!cancelled) {
+          setTreatmentSummary(summary);
+        }
+      } catch (err: any) {
+        console.error('Error loading therapist treatment summary:', err);
+        if (!cancelled) {
+          setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingTreatmentSummary(false);
+        }
+      }
+    };
+
+    fetchTreatmentSummary();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+
+  // 4C. When Selected Payroll changes: Fetch Guest Rating from web_guest_rating_submissions
+  useEffect(() => {
+    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
+      setGuestRatingSummary({
+        ratedCount: 0,
+        averageScore10: 0,
+        averageStar5: 0,
+        badRatingCount: 0,
+        items: [],
+      });
+      setLoadingGuestRating(false);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchGuestRating = async () => {
+      try {
+        setLoadingGuestRating(true);
+        const summary = await hrdEvaluationService.getTherapistGuestRatingSummaryByDateRange(
+          selectedKaryawan,
+          selectedPayroll.startDate!,
+          selectedPayroll.endDate!
+        );
+        if (!cancelled) {
+          setGuestRatingSummary(summary);
+        }
+      } catch (err: any) {
+        console.error('Error loading therapist guest rating summary:', err);
+        if (!cancelled) {
+          setGuestRatingSummary({
+            ratedCount: 0,
+            averageScore10: 0,
+            averageStar5: 0,
+            badRatingCount: 0,
+            items: [],
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingGuestRating(false);
+        }
+      }
+    };
+
+    fetchGuestRating();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+
+  // Reset pending duplicate confirmation whenever outlet, therapist, or payroll period changes
+  useEffect(() => {
+    setDuplicateDialogOpen(false);
+    setExistingEvaluations([]);
+    setPendingPayload(null);
+  }, [selectedOutlet, selectedKaryawan, selectedPayrollPeriod]);
 
   // Update Score or Notes for an item
   const handleScoreChange = (variableId: string, score: number) => {
@@ -320,8 +459,48 @@ export function TrCreateEvaluationPage() {
     return Math.max(0, Number(score.toFixed(1)));
   }, [sumSkorVariabel, totalPengurang, formItems.length]);
 
+  const formatAttendanceSummary = (attendance?: HrdPayrollAttendance): string => {
+    if (!attendance) return 'Rekap Absensi 100%';
+    const entries: Array<[string, number]> = [
+      ['Alpa', Number(attendance.halpa) || 0],
+      ['Cuti', Number(attendance.hcuti) || 0],
+      ['Terlambat <30m', Number(attendance.hlate1) || 0],
+      ['Terlambat >30m', Number(attendance.hlate2) || 0],
+      ['Sakit', Number(attendance.hsakit) || 0],
+      ['Under Time', Number(attendance.hunder) || 0],
+      ['Tidak Absen', Number(attendance.hitidakabsen) || 0],
+      ['Ijin Tdk Masuk', Number(attendance.hitidakmasuk) || 0],
+    ];
+    const nonZero = entries.filter(([, val]) => val > 0).map(([label, val]) => `${label}: ${val}`);
+    return nonZero.length === 0 ? 'Rekap Absensi 100%' : nonZero.join(', ');
+  };
+
+  const buildSubmissionPayload = (): CreateHrdReportTrPayload => ({
+    kode_outlet: selectedOutlet,
+    kodekaryawan: selectedKaryawan,
+    tanggal_report: tanggalReport,
+    payrollperiode: selectedPayrollPeriod.trim() || null,
+    total_pengurang: totalPengurang,
+    nilai_total: nilaiTotalAkhir,
+    nilai_guest: guestRatingSummary.ratedCount > 0 ? guestRatingSummary.averageScore10 : 0,
+    rekap_kehadiran: selectedPayroll?.attendance
+      ? formatAttendanceSummary(selectedPayroll.attendance)
+      : null,
+    total_treatment: Math.max(0, Math.trunc(Number(treatmentSummary.totalTreatment) || 0)),
+    total_by_request: Math.max(0, Math.trunc(Number(treatmentSummary.totalByRequest) || 0)),
+    kesimpulan: kesimpulan.trim() || null,
+    items: formItems.map((fi) => ({
+      variable_id: fi.variable_id,
+      nama_variable: fi.nama_variable,
+      nama_kategori: fi.nama_kategori,
+      nilai_variable: fi.nilai_variable,
+      catatan_variable: fi.catatan_variable,
+    })),
+  });
+
   // Submit Evaluation
   const handleSubmit = async () => {
+    if (submitting) return;
     if (!selectedOutlet) {
       toast.error('Silakan pilih outlet cabang terlebih dahulu');
       return;
@@ -334,38 +513,98 @@ export function TrCreateEvaluationPage() {
       toast.error('Tidak ada variabel penilaian yang aktif');
       return;
     }
+    if (loadingPayrolls) {
+      toast.error('Sedang memuat data periode payroll, mohon tunggu sebentar.');
+      return;
+    }
+    if (loadingTreatmentSummary) {
+      toast.error('Sedang memuat data treatment terapis, mohon tunggu sebentar.');
+      return;
+    }
+    if (loadingGuestRating) {
+      toast.error('Sedang memuat data Guest Rating, mohon tunggu sebentar.');
+      return;
+    }
+    if (payrolls.length > 0 && !selectedPayrollPeriod.trim()) {
+      toast.error('Silakan pilih periode payroll terlebih dahulu');
+      return;
+    }
+
+    const payload = buildSubmissionPayload();
+    const trimmedPeriod = selectedPayrollPeriod.trim();
 
     try {
       setSubmitting(true);
-      await hrdEvaluationService.createEvaluation(
-        {
-          kode_outlet: selectedOutlet,
-          kodekaryawan: selectedKaryawan,
-          tanggal_report: tanggalReport,
-          payrollperiode: selectedPayrollPeriod || null,
-          total_pengurang: totalPengurang,
-          nilai_total: nilaiTotalAkhir,
-          kesimpulan: kesimpulan.trim() || null,
-          items: formItems.map((fi) => ({
-            variable_id: fi.variable_id,
-            nama_variable: fi.nama_variable,
-            nama_kategori: fi.nama_kategori,
-            nilai_variable: fi.nilai_variable,
-            catatan_variable: fi.catatan_variable,
-          })),
-        },
-        user?.id
-      );
+
+      // Check whether an evaluation already exists for the same therapist and payroll period
+      if (trimmedPeriod) {
+        const existing = await hrdEvaluationService.findExistingEvaluationsByPeriod(
+          selectedKaryawan,
+          trimmedPeriod
+        );
+
+        if (existing.length > 0) {
+          setExistingEvaluations(existing);
+          setPendingPayload(payload);
+          setDuplicateDialogOpen(true);
+          toast.warning(
+            'Laporan evaluasi untuk terapis ini pada periode payroll tersebut sudah ada. Silakan konfirmasi apakah ingin memperbarui data sebelumnya.'
+          );
+          return;
+        }
+      }
+
+      await hrdEvaluationService.createEvaluation(payload, user?.id);
 
       toast.success('Laporan evaluasi terapis berhasil disimpan!');
-      // Reset or redirect
       setKesimpulan('');
-      // Reload recent evaluations to show the newly added one
       const updatedRecent = await hrdEvaluationService.getRecentEvaluations(selectedKaryawan, 3);
       setRecentEvaluations(updatedRecent);
     } catch (err: any) {
       console.error('Error saving evaluation report:', err);
       toast.error(err.message || 'Gagal menyimpan evaluasi terapis');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelUpdateExisting = () => {
+    if (submitting) return;
+    setDuplicateDialogOpen(false);
+    setExistingEvaluations([]);
+    setPendingPayload(null);
+    toast.info('Penyimpanan dibatalkan. Laporan evaluasi sebelumnya tidak diubah.');
+  };
+
+  const handleConfirmUpdateExisting = async () => {
+    if (submitting || !pendingPayload || existingEvaluations.length === 0) return;
+
+    const targetReport = existingEvaluations[0];
+    const extraDuplicateUids = existingEvaluations
+      .slice(1)
+      .map((r) => r.uid)
+      .filter(Boolean);
+
+    try {
+      setSubmitting(true);
+      const updated = await hrdEvaluationService.updateEvaluation(
+        targetReport.uid,
+        pendingPayload,
+        user?.id,
+        extraDuplicateUids
+      );
+
+      setDuplicateDialogOpen(false);
+      setExistingEvaluations([]);
+      setPendingPayload(null);
+
+      toast.success(`Laporan evaluasi terapis (${updated.kode_report}) berhasil diperbarui!`);
+      setKesimpulan('');
+      const updatedRecent = await hrdEvaluationService.getRecentEvaluations(selectedKaryawan, 3);
+      setRecentEvaluations(updatedRecent);
+    } catch (err: any) {
+      console.error('Error updating evaluation report:', err);
+      toast.error(err.message || 'Gagal memperbarui laporan evaluasi terapis');
     } finally {
       setSubmitting(false);
     }
@@ -722,6 +961,254 @@ export function TrCreateEvaluationPage() {
               </div>
             )}
 
+            {/* Rekap Treatment & By Request Terapis (ot_pos_trans_master) */}
+            {selectedPayroll && (
+              <div className="mt-4 pt-4 border-t border-zen-stone/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Activity className="w-4 h-4 text-zen-matcha" />
+                    <h3 className="text-xs font-bold text-zen-charcoal">
+                      Rekap Treatment Terapis (ot_pos_trans_master)
+                    </h3>
+                    {(selectedTherapistObj?.primary_kodekaryawan ||
+                      (selectedTherapistObj?.linked_aliases &&
+                        selectedTherapistObj.linked_aliases.length > 0)) && (
+                      <Badge
+                        variant="outline"
+                        className="bg-amber-50 text-amber-900 border-amber-200 text-[10px] font-semibold"
+                      >
+                        Khusus kompetensi {selectedTherapistObj.departemen} ({selectedKaryawan})
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-mono text-zen-muted">
+                    ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                  </span>
+                </div>
+
+                {loadingTreatmentSummary ? (
+                  <div className="py-4 text-center text-xs text-zen-muted animate-pulse">
+                    Memuat data treatment &amp; by request terapis...
+                  </div>
+                ) : (
+                  (() => {
+                    const requestPct =
+                      treatmentSummary.totalTreatment > 0
+                        ? ((treatmentSummary.totalByRequest / treatmentSummary.totalTreatment) * 100).toFixed(1)
+                        : '0.0';
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="p-3.5 rounded-xl border border-zen-sand/40 bg-zen-paper/40 flex items-center justify-between">
+                          <div>
+                            <span className="text-[11px] font-semibold text-zen-muted block">
+                              Total Treatment
+                            </span>
+                            <div className="flex items-baseline gap-1.5 mt-1">
+                              <span className="text-2xl font-extrabold text-zen-charcoal">
+                                {treatmentSummary.totalTreatment.toLocaleString('id-ID')}
+                              </span>
+                              <span className="text-xs font-semibold text-zen-muted">
+                                Treatment
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-zen-muted block mt-0.5">
+                              Total transaksi selesai pada periode payroll terpilih
+                            </span>
+                          </div>
+                          <div className="w-10 h-10 rounded-xl bg-zen-matcha/15 border border-zen-matcha/30 flex items-center justify-center text-zen-moss">
+                            <Activity className="w-5 h-5" />
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 rounded-xl border border-zen-matcha/30 bg-zen-matcha/5 flex items-center justify-between">
+                          <div>
+                            <span className="text-[11px] font-semibold text-zen-moss block">
+                              Total by Request
+                            </span>
+                            <div className="flex items-baseline gap-1.5 mt-1">
+                              <span className="text-2xl font-extrabold text-zen-moss">
+                                {treatmentSummary.totalByRequest.toLocaleString('id-ID')}
+                              </span>
+                              <span className="text-xs font-semibold text-zen-muted">
+                                Request
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-zen-muted block mt-0.5">
+                              {requestPct}% dari total treatment
+                            </span>
+                          </div>
+                          <div className="w-10 h-10 rounded-xl bg-zen-matcha/15 border border-zen-matcha/30 flex items-center justify-center text-zen-moss">
+                            <HeartHandshake className="w-5 h-5" />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+
+            {/* Guest Rating Terapis (web_guest_rating_submissions) */}
+            {selectedPayroll && (
+              <div className="mt-4 pt-4 border-t border-zen-stone/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Star className="w-4 h-4 text-amber-500" />
+                    <h3 className="text-xs font-bold text-zen-charcoal">
+                      Guest Rating Terapis (web_guest_rating_submissions)
+                    </h3>
+                    {(selectedTherapistObj?.primary_kodekaryawan ||
+                      (selectedTherapistObj?.linked_aliases &&
+                        selectedTherapistObj.linked_aliases.length > 0)) && (
+                      <Badge
+                        variant="outline"
+                        className="bg-amber-50 text-amber-900 border-amber-200 text-[10px] font-semibold"
+                      >
+                        Khusus kompetensi {selectedTherapistObj.departemen} ({selectedKaryawan})
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-mono text-zen-muted">
+                    ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                  </span>
+                </div>
+
+                {loadingGuestRating ? (
+                  <div className="py-4 text-center text-xs text-zen-muted animate-pulse">
+                    Memuat data Guest Rating terapis...
+                  </div>
+                ) : guestRatingSummary.ratedCount === 0 ? (
+                  <div className="p-3 bg-zen-paper/50 rounded-xl border border-zen-sand/40 text-xs text-zen-muted flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Info className="w-4 h-4 text-zen-sand flex-shrink-0" />
+                      <span>
+                        Belum ada penilaian tamu (<strong>0 trans_id dinilai</strong>) pada rentang periode payroll ini.
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-zen-charcoal">-</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {(() => {
+                      const responsePct =
+                        treatmentSummary.totalTreatment > 0
+                          ? ((guestRatingSummary.ratedCount / treatmentSummary.totalTreatment) * 100).toFixed(1)
+                          : null;
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="p-3.5 rounded-xl border border-amber-200/80 bg-amber-50/50 flex items-center justify-between">
+                            <div>
+                              <span className="text-[11px] font-semibold text-amber-800 block">
+                                Rata-Rata Guest Rating (Skala 10)
+                              </span>
+                              <div className="flex items-baseline gap-1.5 mt-1">
+                                <span className="text-2xl font-extrabold text-amber-700">
+                                  {guestRatingSummary.averageScore10.toFixed(2)}
+                                </span>
+                                <span className="text-xs font-semibold text-zen-muted">
+                                  / 10
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-amber-800/80 block mt-0.5">
+                                Setara {guestRatingSummary.averageStar5.toFixed(2)} ★ / 5 (tr_rate &times; 2)
+                              </span>
+                            </div>
+                            <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-600">
+                              <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
+                            </div>
+                          </div>
+
+                          <div className="p-3.5 rounded-xl border border-zen-sand/40 bg-zen-paper/40 flex items-center justify-between">
+                            <div>
+                              <span className="text-[11px] font-semibold text-zen-muted block">
+                                Total Penilaian Tamu (trans_id)
+                              </span>
+                              <div className="flex items-baseline gap-1.5 mt-1">
+                                <span className="text-2xl font-extrabold text-zen-charcoal">
+                                  {guestRatingSummary.ratedCount.toLocaleString('id-ID')}
+                                </span>
+                                <span className="text-xs font-semibold text-zen-muted">
+                                  Transaksi Dinilai
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                {responsePct !== null ? (
+                                  <span className="text-[10px] text-zen-muted">
+                                    {responsePct}% dari {treatmentSummary.totalTreatment.toLocaleString('id-ID')} treatment
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-zen-muted">
+                                    Penilaian masuk pada periode payroll ini
+                                  </span>
+                                )}
+                                {guestRatingSummary.badRatingCount > 0 && (
+                                  <Badge className="bg-red-100 text-red-700 border border-red-200 text-[9.5px] px-1.5 py-0 font-bold">
+                                    {guestRatingSummary.badRatingCount} rating &lt; 3★
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                            <div className="w-10 h-10 rounded-xl bg-zen-matcha/15 border border-zen-matcha/30 flex items-center justify-center text-zen-moss">
+                              <MessageSquare className="w-5 h-5" />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {guestRatingSummary.items.some((it) => it.tr_notes || it.tr_tags.length > 0) && (
+                      <div className="rounded-xl border border-zen-sand/40 bg-zen-paper/30 p-3">
+                        <div className="text-[11px] font-bold text-zen-charcoal mb-2 flex items-center gap-1.5">
+                          <MessageSquare className="w-3.5 h-3.5 text-zen-matcha" />
+                          <span>Catatan &amp; Tag Ulasan Tamu</span>
+                        </div>
+                        <div className="max-h-40 overflow-y-auto space-y-2 pr-1">
+                          {guestRatingSummary.items
+                            .filter((it) => it.tr_notes || it.tr_tags.length > 0)
+                            .map((it) => (
+                              <div
+                                key={it.uid}
+                                className="p-2.5 rounded-lg bg-white border border-zen-sand/30 text-[11px] space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-[10px] text-zen-muted">
+                                    {it.tanggal || '-'} {it.trans_id ? `• ${it.trans_id}` : ''}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-bold text-[10px] border ${
+                                      it.tr_rate < 3
+                                        ? 'bg-red-50 text-red-700 border-red-200'
+                                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                                    }`}
+                                  >
+                                    {it.tr_rate} ★ (Skor {it.scaled_rate.toFixed(1)})
+                                  </span>
+                                </div>
+                                {it.tr_tags.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {it.tr_tags.map((tag, idx) => (
+                                      <span
+                                        key={`${it.uid}-tag-${idx}`}
+                                        className="px-1.5 py-0.5 rounded-full bg-zen-paper text-zen-charcoal border border-zen-sand/40 text-[10px]"
+                                      >
+                                        {tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {it.tr_notes && (
+                                  <p className="text-zen-charcoal italic">"{it.tr_notes}"</p>
+                                )}
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Tabel Catatan Kesalahan Terapis (hrd_tr_faults) */}
             {selectedPayroll && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
@@ -863,6 +1350,11 @@ export function TrCreateEvaluationPage() {
                     <p className="text-xs font-bold text-zen-charcoal mb-0.5 font-mono text-[11px]">
                       {rev.kode_report}
                     </p>
+                    {rev.payrollperiode && (
+                      <p className="text-[10px] font-mono text-zen-moss mb-1">
+                        Periode: {rev.payrollperiode}
+                      </p>
+                    )}
 
                     <p className="text-[11px] text-zen-muted line-clamp-2 italic">
                       "{rev.kesimpulan || 'Tidak ada catatan kesimpulan'}"
@@ -1062,7 +1554,7 @@ export function TrCreateEvaluationPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                 <div className="text-[11px] text-zen-muted flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-zen-matcha" />
-                  <span>Nilai guest & catatan otomatis disiapkan untuk integrasi aplikasi member.</span>
+                  <span>Rekap Kehadiran, Total Treatment/By Request, dan Guest Rating tersimpan otomatis pada laporan tanpa mengubah Nilai Total Akhir.</span>
                 </div>
 
                 <Button
@@ -1077,6 +1569,130 @@ export function TrCreateEvaluationPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Modal Konfirmasi Pembaruan Laporan Evaluasi Duplikat */}
+        <Dialog
+          open={duplicateDialogOpen}
+          onOpenChange={(open) => {
+            if (!open && !submitting) handleCancelUpdateExisting();
+          }}
+        >
+          <DialogContent className="sm:max-w-lg bg-white dark:bg-[#22221B] border-zen-sand dark:border-[#38382E] p-6">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base font-bold font-serif text-zen-charcoal dark:text-[#EBE6DF]">
+                <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />
+                <span>Laporan Evaluasi Sudah Ada</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-zen-muted dark:text-[#A6A095] pt-1 leading-relaxed">
+                Laporan evaluasi untuk terapis ini pada periode payroll yang dipilih sudah tersimpan sebelumnya. Setiap terapis hanya diperbolehkan memiliki 1 laporan pada periode payroll yang sama.
+              </DialogDescription>
+            </DialogHeader>
+
+            {existingEvaluations[0] && (
+              <div className="space-y-3 my-1">
+                <div className="p-4 rounded-xl bg-zen-paper/70 dark:bg-[#191914] border border-zen-sand/60 dark:border-[#38382E] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-zen-sand/40 dark:border-[#38382E]">
+                    <div>
+                      <p className="font-bold text-zen-charcoal dark:text-[#EBE6DF]">
+                        {selectedTherapistObj?.namakaryawan || selectedKaryawan}
+                      </p>
+                      <p className="text-[11px] font-mono text-zen-muted dark:text-[#A6A095]">
+                        Kode: {selectedKaryawan}
+                      </p>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="font-mono text-[11px] bg-white dark:bg-[#22221B] border-zen-matcha/40 text-zen-moss dark:text-[#9BB33B]"
+                    >
+                      {existingEvaluations[0].payrollperiode || selectedPayrollPeriod}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <span className="text-[10px] text-zen-muted dark:text-[#A6A095] block">
+                        No. Laporan Sebelumnya
+                      </span>
+                      <span className="font-mono font-bold text-zen-charcoal dark:text-[#EBE6DF]">
+                        {existingEvaluations[0].kode_report}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zen-muted dark:text-[#A6A095] block">
+                        Tanggal Evaluasi
+                      </span>
+                      <span className="font-mono font-semibold text-zen-charcoal dark:text-[#EBE6DF]">
+                        {existingEvaluations[0].tanggal_report}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zen-muted dark:text-[#A6A095] block">
+                        Nilai Total Sebelumnya
+                      </span>
+                      <span className="font-bold text-zen-moss dark:text-[#9BB33B]">
+                        {Number(existingEvaluations[0].nilai_total).toFixed(1)} / 10
+                      </span>
+                      <span className="text-[10px] text-zen-muted dark:text-[#A6A095] ml-1.5">
+                        (Pengurang: -{existingEvaluations[0].total_pengurang ?? 0})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zen-muted dark:text-[#A6A095] block">
+                        Terakhir Diperbarui Oleh
+                      </span>
+                      <span className="font-semibold text-zen-charcoal dark:text-[#EBE6DF] truncate block">
+                        {existingEvaluations[0].update_by_name ||
+                          existingEvaluations[0].created_by_name ||
+                          'Petugas'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-1">
+                    <span className="text-[10px] text-zen-muted dark:text-[#A6A095] block">
+                      Kesimpulan Sebelumnya
+                    </span>
+                    <p className="text-[11px] text-zen-charcoal dark:text-[#EBE6DF] italic line-clamp-2 mt-0.5">
+                      "{existingEvaluations[0].kesimpulan || 'Tidak ada catatan kesimpulan'}"
+                    </p>
+                  </div>
+                </div>
+
+                {existingEvaluations.length > 1 && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    Ditemukan <strong>{existingEvaluations.length}</strong> data duplikat pada periode payroll ini. Memilih pembaruan akan memperbarui laporan terbaru dan membersihkan duplikat lainnya agar hanya tersisa 1 laporan.
+                  </div>
+                )}
+
+                <p className="text-xs font-semibold text-zen-charcoal dark:text-[#EBE6DF]">
+                  Apakah Anda ingin memperbarui laporan evaluasi sebelumnya dengan hasil penilaian yang baru?
+                </p>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitting}
+                onClick={handleCancelUpdateExisting}
+                className="rounded-xl border-zen-sand/70 text-zen-charcoal dark:text-[#EBE6DF] text-xs font-semibold"
+              >
+                Tidak, Batalkan
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={submitting}
+                onClick={handleConfirmUpdateExisting}
+                className="rounded-xl bg-zen-matcha hover:bg-zen-moss text-white text-xs font-bold"
+              >
+                {submitting ? 'Memperbarui...' : 'Ya, Perbarui Laporan'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Modal Pratinjau Foto Terapis Ukuran Penuh */}
         <Dialog open={photoPreviewOpen} onOpenChange={setPhotoPreviewOpen}>

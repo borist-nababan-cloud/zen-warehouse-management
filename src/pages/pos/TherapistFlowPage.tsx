@@ -43,7 +43,6 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -579,44 +578,44 @@ function FlowTable({
   const shiftPaletteMap = useMemo(() => buildShiftPaletteMap(rows), [rows])
 
   return (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader className="bg-zen-linen/90 dark:bg-zen-stone/90 border-b border-zen-border">
+    <div className="relative w-full max-h-[calc(100dvh-250px)] min-h-[320px] overflow-auto overscroll-contain">
+      <table className="w-full caption-bottom text-sm border-separate border-spacing-0">
+        <TableHeader className="sticky top-0 z-20 bg-zen-linen dark:bg-zen-stone">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="sticky left-0 z-10 h-9 bg-zen-linen dark:bg-zen-stone py-1.5 font-bold text-xs text-zen-charcoal min-w-[190px] shadow-[1px_0_0_0_var(--color-zen-border)]">
+            <TableHead className="sticky top-0 left-0 z-30 h-9 bg-zen-linen dark:bg-zen-stone py-1.5 font-bold text-xs text-zen-charcoal min-w-[190px] shadow-[1px_0_0_0_var(--color-zen-border),inset_0_-1px_0_0_var(--color-zen-border)]">
               Terapis
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center min-w-[112px] w-[124px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal text-center min-w-[112px] w-[124px]">
               Jadwal
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[96px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal text-center w-[96px]">
               Absen
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
               No. Urut
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 1
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 2
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 3
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 4
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal min-w-[180px]">
               Guest 5
             </TableHead>
-            <TableHead className="h-9 py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
+            <TableHead className="sticky top-0 z-20 h-9 bg-zen-linen dark:bg-zen-stone shadow-[inset_0_-1px_0_0_var(--color-zen-border)] py-1.5 font-bold text-xs text-zen-charcoal text-center w-[76px]">
               Total
             </TableHead>
           </TableRow>
         </TableHeader>
 
-        <TableBody>
+        <TableBody className="[&_td]:border-b [&_td]:border-zen-border/60 [&_tr:last-child_td]:border-b-0">
           {isLoading ? (
             <TableRow>
               <TableCell colSpan={10} className="h-24 text-center text-sm text-zen-charcoal/70">
@@ -873,7 +872,7 @@ function FlowTable({
             })
           )}
         </TableBody>
-      </Table>
+      </table>
     </div>
   )
 }

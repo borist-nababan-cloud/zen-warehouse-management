@@ -27,6 +27,10 @@ import {
   User,
   Clock,
   ExternalLink,
+  Star,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +45,25 @@ import {
 } from '@/components/ui/dialog';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+
+type ReportSortField =
+  | 'default'
+  | 'total_pengurang'
+  | 'nilai_guest'
+  | 'total_treatment'
+  | 'total_by_request'
+  | 'nilai_total';
+
+type SortDirection = 'asc' | 'desc';
+
+const SORT_FIELD_LABELS: Record<ReportSortField, string> = {
+  default: 'Bawaan (Terbaru)',
+  total_pengurang: 'Pengurang',
+  nilai_guest: 'Guest Rating',
+  total_treatment: 'Total Treatment',
+  total_by_request: 'Total Request',
+  nilai_total: 'Nilai Total',
+};
 
 export function TrReportListPage() {
   const { user } = useAuthUser();
@@ -57,6 +80,8 @@ export function TrReportListPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<string>('ALL');
 
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortField, setSortField] = useState<ReportSortField>('default');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
   // 2. Data States
   const [reports, setReports] = useState<HrdReportTr[]>([]);
@@ -162,33 +187,66 @@ export function TrReportListPage() {
     }
   };
 
-  // 5. Client-side Search Filter (by Nama Karyawan, Kode Karyawan, ID Karyawan, or Kode Report)
+  const handleColumnSort = (field: Exclude<ReportSortField, 'default'>) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(field);
+      setSortDirection('desc');
+    }
+  };
+
+  const renderSortIcon = (field: Exclude<ReportSortField, 'default'>) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="w-3 h-3 opacity-45 shrink-0" />;
+    }
+    return sortDirection === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-[#889D35] shrink-0" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-[#889D35] shrink-0" />
+    );
+  };
+
+  // 5. Client-side Search Filter & Sort
   const filteredReports = useMemo(() => {
-    if (!searchQuery.trim()) return reports;
     const q = searchQuery.toLowerCase().trim();
-    return reports.filter((r) => {
-      const nama = r.karyawan_info?.namakaryawan?.toLowerCase() || '';
-      const kodeKar = r.kodekaryawan?.toLowerCase() || '';
-      const idKar = r.karyawan_info?.idkaryawan?.toLowerCase() || '';
-      const kodeRep = r.kode_report?.toLowerCase() || '';
-      const outletCode = r.kode_outlet?.toLowerCase() || '';
-      const outletName = r.master_outlet?.name_outlet?.toLowerCase() || '';
-      return (
-        nama.includes(q) ||
-        kodeKar.includes(q) ||
-        idKar.includes(q) ||
-        kodeRep.includes(q) ||
-        outletCode.includes(q) ||
-        outletName.includes(q)
-      );
+    const list = !q
+      ? reports
+      : reports.filter((r) => {
+          const nama = r.karyawan_info?.namakaryawan?.toLowerCase() || '';
+          const kodeKar = r.kodekaryawan?.toLowerCase() || '';
+          const idKar = r.karyawan_info?.idkaryawan?.toLowerCase() || '';
+          const kodeRep = r.kode_report?.toLowerCase() || '';
+          const outletCode = r.kode_outlet?.toLowerCase() || '';
+          const outletName = r.master_outlet?.name_outlet?.toLowerCase() || '';
+          return (
+            nama.includes(q) ||
+            kodeKar.includes(q) ||
+            idKar.includes(q) ||
+            kodeRep.includes(q) ||
+            outletCode.includes(q) ||
+            outletName.includes(q)
+          );
+        });
+
+    if (sortField === 'default') return list;
+
+    return [...list].sort((a, b) => {
+      const valA = Number(a[sortField]) || 0;
+      const valB = Number(b[sortField]) || 0;
+      const diff = sortDirection === 'asc' ? valA - valB : valB - valA;
+      if (diff !== 0) return diff;
+      const nameA = a.karyawan_info?.namakaryawan || a.kodekaryawan || '';
+      const nameB = b.karyawan_info?.namakaryawan || b.kodekaryawan || '';
+      return nameA.localeCompare(nameB, 'id');
     });
-  }, [reports, searchQuery]);
+  }, [reports, searchQuery, sortField, sortDirection]);
 
   // 6. Summary Metrics
   const metrics = useMemo(() => {
     const totalCount = filteredReports.length;
     if (totalCount === 0) {
-      return { totalCount: 0, avgScore: 0, topScores: 0, totalPengurang: 0 };
+      return { totalCount: 0, avgScore: 0, topScores: 0, totalPengurang: 0, avgGuestRating: 0 };
     }
     const sum = filteredReports.reduce((acc, r) => acc + (Number(r.nilai_total) || 0), 0);
     const avgScore = Number((sum / totalCount).toFixed(2));
@@ -197,7 +255,17 @@ export function TrReportListPage() {
       (acc, r) => acc + (Number(r.total_pengurang) || 0),
       0
     );
-    return { totalCount, avgScore, topScores, totalPengurang };
+    const guestRated = filteredReports.filter((r) => Number(r.nilai_guest) > 0);
+    const avgGuestRating =
+      guestRated.length > 0
+        ? Number(
+            (
+              guestRated.reduce((acc, r) => acc + (Number(r.nilai_guest) || 0), 0) /
+              guestRated.length
+            ).toFixed(2)
+          )
+        : 0;
+    return { totalCount, avgScore, topScores, totalPengurang, avgGuestRating };
   }, [filteredReports]);
 
   // Group Details by Category for Modal
@@ -242,34 +310,43 @@ export function TrReportListPage() {
 
     const columns = isAll
       ? [
-          { header: 'No', width: '30px', align: 'center' as const },
-          { header: 'Outlet', width: '85px', align: 'left' as const },
-          { header: 'Kode TR', width: '60px', align: 'left' as const },
-          { header: 'ID Karyawan', width: '75px', align: 'left' as const },
-          { header: 'Nama Terapis', width: '130px', align: 'left' as const },
-          { header: 'Pengurang', width: '60px', align: 'center' as const },
-          { header: 'Nilai Total', width: '60px', align: 'center' as const },
-          { header: 'Kesimpulan', width: '170px', align: 'left' as const },
-          { header: 'Diperbarui Oleh', width: '90px', align: 'left' as const },
-          { header: 'Waktu Update', width: '85px', align: 'left' as const },
+          { header: 'No', width: '26px', align: 'center' as const },
+          { header: 'Outlet', width: '75px', align: 'left' as const },
+          { header: 'Kode TR', width: '52px', align: 'left' as const },
+          { header: 'ID Karyawan', width: '60px', align: 'left' as const },
+          { header: 'Nama Terapis', width: '105px', align: 'left' as const },
+          { header: 'Kehadiran', width: '115px', align: 'left' as const },
+          { header: 'Treat / Req', width: '65px', align: 'center' as const },
+          { header: 'Pengurang', width: '52px', align: 'center' as const },
+          { header: 'Guest Rating', width: '56px', align: 'center' as const },
+          { header: 'Nilai Total', width: '52px', align: 'center' as const },
+          { header: 'Kesimpulan', width: '115px', align: 'left' as const },
+          { header: 'Diperbarui Oleh', width: '75px', align: 'left' as const },
+          { header: 'Waktu Update', width: '72px', align: 'left' as const },
         ]
       : [
-          { header: 'No', width: '30px', align: 'center' as const },
-          { header: 'Kode TR', width: '65px', align: 'left' as const },
-          { header: 'ID Karyawan', width: '85px', align: 'left' as const },
-          { header: 'Nama Terapis', width: '150px', align: 'left' as const },
-          { header: 'Pengurang', width: '70px', align: 'center' as const },
-          { header: 'Nilai Total', width: '70px', align: 'center' as const },
-          { header: 'Kesimpulan', width: '210px', align: 'left' as const },
-          { header: 'Diperbarui Oleh', width: '100px', align: 'left' as const },
-          { header: 'Waktu Update', width: '90px', align: 'left' as const },
+          { header: 'No', width: '26px', align: 'center' as const },
+          { header: 'Kode TR', width: '56px', align: 'left' as const },
+          { header: 'ID Karyawan', width: '68px', align: 'left' as const },
+          { header: 'Nama Terapis', width: '120px', align: 'left' as const },
+          { header: 'Kehadiran', width: '130px', align: 'left' as const },
+          { header: 'Treat / Req', width: '72px', align: 'center' as const },
+          { header: 'Pengurang', width: '56px', align: 'center' as const },
+          { header: 'Guest Rating', width: '58px', align: 'center' as const },
+          { header: 'Nilai Total', width: '56px', align: 'center' as const },
+          { header: 'Kesimpulan', width: '140px', align: 'left' as const },
+          { header: 'Diperbarui Oleh', width: '82px', align: 'left' as const },
+          { header: 'Waktu Update', width: '76px', align: 'left' as const },
         ];
 
     const rows = filteredReports.map((r, idx) => {
       const timeStr = r.update_at
         ? format(new Date(r.update_at), 'dd/MM/yyyy HH:mm')
         : '-';
+      const kehadiranStr = r.rekap_kehadiran || '-';
+      const treatReqStr = `${Number(r.total_treatment) || 0} / ${Number(r.total_by_request) || 0}`;
       const pengurangStr = r.total_pengurang ? `-${r.total_pengurang}` : '0';
+      const guestStr = Number(r.nilai_guest) > 0 ? Number(r.nilai_guest).toFixed(2) : '-';
       const scoreStr = Number(r.nilai_total).toFixed(2);
 
       if (isAll) {
@@ -279,7 +356,10 @@ export function TrReportListPage() {
           r.kodekaryawan,
           r.karyawan_info?.idkaryawan || '-',
           r.karyawan_info?.namakaryawan || r.kodekaryawan,
+          kehadiranStr,
+          treatReqStr,
           pengurangStr,
+          guestStr,
           scoreStr,
           r.kesimpulan || '-',
           r.update_by_name || 'Petugas',
@@ -292,7 +372,10 @@ export function TrReportListPage() {
         r.kodekaryawan,
         r.karyawan_info?.idkaryawan || '-',
         r.karyawan_info?.namakaryawan || r.kodekaryawan,
+        kehadiranStr,
+        treatReqStr,
         pengurangStr,
+        guestStr,
         scoreStr,
         r.kesimpulan || '-',
         r.update_by_name || 'Petugas',
@@ -312,10 +395,19 @@ export function TrReportListPage() {
       extraFilters: [
         { label: 'Filter Outlet', value: isAll ? 'Semua Outlet' : selectedOutlet },
         { label: 'Periode Payroll', value: selectedPeriod },
+        ...(sortField !== 'default'
+          ? [
+              {
+                label: 'Urutan',
+                value: `${SORT_FIELD_LABELS[sortField]} (${sortDirection.toUpperCase()})`,
+              },
+            ]
+          : []),
       ],
       summaryItems: [
         { label: 'Total Terapis', value: `${metrics.totalCount} Orang` },
         { label: 'Rata-rata Skor', value: `${metrics.avgScore} / 10` },
+        { label: 'Rata-rata Guest Rating', value: metrics.avgGuestRating > 0 ? `${metrics.avgGuestRating.toFixed(2)} / 10` : '-' },
         { label: 'Performa Tinggi (≥ 8.5)', value: `${metrics.topScores} Orang` },
         { label: 'Total Poin Pengurang', value: `${metrics.totalPengurang} Poin` },
       ],
@@ -538,6 +630,90 @@ export function TrReportListPage() {
               </div>
             </div>
           </div>
+
+          {/* Sort Controls Bar */}
+          <div className="pt-3 border-t border-[#D2C0A7]/25 dark:border-[#38382E] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-semibold text-gray-600 dark:text-gray-300 flex items-center gap-1.5">
+                <ArrowUpDown className="w-3.5 h-3.5 text-[#889D35]" />
+                <span>Urutkan Tabel:</span>
+              </span>
+
+              <select
+                value={sortField}
+                onChange={(e) => {
+                  const next = e.target.value as ReportSortField;
+                  setSortField(next);
+                  if (next !== 'default' && sortField === 'default') {
+                    setSortDirection('desc');
+                  }
+                }}
+                aria-label="Pilih kolom pengurutan"
+                className="h-9 bg-[#F8F5F1]/50 dark:bg-[#191914] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-xl px-3 text-xs font-semibold text-[#3C3C32] dark:text-[#EBE6DF] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
+              >
+                <option value="default">Bawaan (Terbaru)</option>
+                <option value="total_pengurang">Pengurang</option>
+                <option value="nilai_guest">Guest Rating</option>
+                <option value="total_treatment">Total Treatment</option>
+                <option value="total_by_request">Total Request</option>
+                <option value="nilai_total">Nilai Total</option>
+              </select>
+
+              <div className="inline-flex rounded-xl border border-[#D2C0A7]/40 dark:border-[#38382E] bg-[#F8F5F1]/60 dark:bg-[#191914] p-0.5">
+                <button
+                  type="button"
+                  disabled={sortField === 'default'}
+                  onClick={() => setSortDirection('asc')}
+                  title="Urutkan dari nilai terkecil ke terbesar (ASC)"
+                  className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-lg text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    sortField !== 'default' && sortDirection === 'asc'
+                      ? 'bg-[#889D35] text-white shadow-xs'
+                      : 'text-[#3C3C32] dark:text-[#EBE6DF] hover:bg-white/70 dark:hover:bg-[#22221B]'
+                  }`}
+                >
+                  <ArrowUp className="w-3 h-3" />
+                  <span>ASC</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={sortField === 'default'}
+                  onClick={() => setSortDirection('desc')}
+                  title="Urutkan dari nilai terbesar ke terkecil (DESC)"
+                  className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-lg text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    sortField !== 'default' && sortDirection === 'desc'
+                      ? 'bg-[#889D35] text-white shadow-xs'
+                      : 'text-[#3C3C32] dark:text-[#EBE6DF] hover:bg-white/70 dark:hover:bg-[#22221B]'
+                  }`}
+                >
+                  <ArrowDown className="w-3 h-3" />
+                  <span>DESC</span>
+                </button>
+              </div>
+
+              {sortField !== 'default' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSortField('default');
+                    setSortDirection('desc');
+                  }}
+                  className="h-8 px-2.5 text-xs text-gray-500 hover:text-[#3C3C32] dark:text-gray-400 dark:hover:text-[#EBE6DF] rounded-xl"
+                >
+                  <X className="w-3.5 h-3.5 mr-1" />
+                  Reset
+                </Button>
+              )}
+            </div>
+
+            {sortField !== 'default' && (
+              <span className="text-[11px] font-medium text-[#6E8027] dark:text-[#9BB33B]">
+                Urutan aktif: <strong>{SORT_FIELD_LABELS[sortField]}</strong> (
+                {sortDirection === 'asc' ? 'ASC — Terkecil' : 'DESC — Terbesar'})
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Reports Table Grid */}
@@ -566,8 +742,41 @@ export function TrReportListPage() {
                       {selectedOutlet === 'ALL' && (
                         <th className="py-3 px-4">Outlet Cabang</th>
                       )}
-                      <th className="py-3 px-4 text-center">Pengurang</th>
-                      <th className="py-3 px-4 text-center">Nilai Total</th>
+                      <th className="py-3 px-4">Kehadiran</th>
+                      <th className="py-3 px-4 text-center">Treatment / Req</th>
+                      <th className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleColumnSort('total_pengurang')}
+                          className="inline-flex items-center justify-center gap-1 uppercase hover:text-[#889D35] transition-colors"
+                          title="Urutkan berdasarkan Pengurang"
+                        >
+                          <span>Pengurang</span>
+                          {renderSortIcon('total_pengurang')}
+                        </button>
+                      </th>
+                      <th className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleColumnSort('nilai_guest')}
+                          className="inline-flex items-center justify-center gap-1 uppercase hover:text-[#889D35] transition-colors"
+                          title="Urutkan berdasarkan Guest Rating"
+                        >
+                          <span>Guest Rating</span>
+                          {renderSortIcon('nilai_guest')}
+                        </button>
+                      </th>
+                      <th className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleColumnSort('nilai_total')}
+                          className="inline-flex items-center justify-center gap-1 uppercase hover:text-[#889D35] transition-colors"
+                          title="Urutkan berdasarkan Nilai Total"
+                        >
+                          <span>Nilai Total</span>
+                          {renderSortIcon('nilai_total')}
+                        </button>
+                      </th>
                       <th className="py-3 px-4">Kesimpulan</th>
                       <th className="py-3 px-4">Diperbarui Oleh</th>
                       <th className="py-3 px-4">Waktu Update</th>
@@ -578,6 +787,13 @@ export function TrReportListPage() {
                     {filteredReports.map((report) => {
                       const score = Number(report.nilai_total) || 0;
                       const pengurang = Number(report.total_pengurang) || 0;
+                      const guestRating = Number(report.nilai_guest) || 0;
+                      const totalTreatment = Number(report.total_treatment) || 0;
+                      const totalByRequest = Number(report.total_by_request) || 0;
+                      const reqPct =
+                        totalTreatment > 0
+                          ? ((totalByRequest / totalTreatment) * 100).toFixed(1)
+                          : null;
                       const fotoUrl = report.karyawan_info?.foto_url;
                       const initial = (
                         report.karyawan_info?.namakaryawan ||
@@ -647,6 +863,35 @@ export function TrReportListPage() {
                             </td>
                           )}
 
+                          {/* Rekap Kehadiran */}
+                          <td className="py-3 px-4">
+                            {report.rekap_kehadiran === 'Rekap Absensi 100%' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 whitespace-nowrap">
+                                ✓ Rekap Absensi 100%
+                              </span>
+                            ) : report.rekap_kehadiran ? (
+                              <p
+                                className="text-[11px] text-gray-700 dark:text-gray-300 max-w-[180px] line-clamp-2"
+                                title={report.rekap_kehadiran}
+                              >
+                                {report.rekap_kehadiran}
+                              </p>
+                            ) : (
+                              <span className="text-xs text-gray-400">-</span>
+                            )}
+                          </td>
+
+                          {/* Total Treatment / By Request */}
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            <div className="text-xs font-bold text-[#3C3C32] dark:text-[#EBE6DF]">
+                              {totalTreatment.toLocaleString('id-ID')} Treatment
+                            </div>
+                            <div className="text-[11px] font-semibold text-[#889D35] mt-0.5">
+                              {totalByRequest.toLocaleString('id-ID')} By Request
+                              {reqPct !== null ? ` (${reqPct}%)` : ''}
+                            </div>
+                          </td>
+
                           {/* Total Pengurang */}
                           <td className="py-3 px-4 text-center">
                             {pengurang > 0 ? (
@@ -657,6 +902,18 @@ export function TrReportListPage() {
                               <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
                                 0
                               </span>
+                            )}
+                          </td>
+
+                          {/* Guest Rating */}
+                          <td className="py-3 px-4 text-center">
+                            {guestRating > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                {guestRating.toFixed(2)} / 10
+                              </span>
+                            ) : (
+                              <span className="text-xs font-medium text-gray-400">-</span>
                             )}
                           </td>
 
@@ -823,6 +1080,66 @@ export function TrReportListPage() {
                           </span>
                         )}
                       </div>
+                      <div className="text-xs font-bold mt-1">
+                        {Number(selectedReport.nilai_guest) > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                            Guest Rating: {Number(selectedReport.nilai_guest).toFixed(2)} / 10
+                          </span>
+                        ) : (
+                          <span className="text-gray-400 font-medium">
+                            Guest Rating: - (Belum ada ulasan)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Strip Ringkasan Kehadiran, Total Treatment & By Request */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3 rounded-xl bg-[#F8F5F1]/60 dark:bg-[#191914]/60 border border-[#D2C0A7]/30 dark:border-[#38382E]">
+                      <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                        Rekap Kehadiran
+                      </div>
+                      {selectedReport.rekap_kehadiran === 'Rekap Absensi 100%' ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                          ✓ Rekap Absensi 100%
+                        </span>
+                      ) : (
+                        <p className="text-xs font-semibold text-[#3C3C32] dark:text-[#EBE6DF] leading-relaxed">
+                          {selectedReport.rekap_kehadiran || '-'}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#F8F5F1]/60 dark:bg-[#191914]/60 border border-[#D2C0A7]/30 dark:border-[#38382E]">
+                      <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                        Total Treatment
+                      </div>
+                      <div className="text-lg font-extrabold text-[#3C3C32] dark:text-[#EBE6DF]">
+                        {Number(selectedReport.total_treatment || 0).toLocaleString('id-ID')}{' '}
+                        <span className="text-xs font-semibold text-gray-500">Treatment</span>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#889D35]/5 border border-[#889D35]/30">
+                      <div className="text-[11px] font-semibold text-[#6E8027] dark:text-[#9BB33B] uppercase tracking-wider mb-1">
+                        Total by Request
+                      </div>
+                      <div className="text-lg font-extrabold text-[#889D35]">
+                        {Number(selectedReport.total_by_request || 0).toLocaleString('id-ID')}{' '}
+                        <span className="text-xs font-semibold text-gray-500">Request</span>
+                      </div>
+                      {Number(selectedReport.total_treatment || 0) > 0 && (
+                        <div className="text-[10.5px] text-gray-500 mt-0.5">
+                          {(
+                            (Number(selectedReport.total_by_request || 0) /
+                              Number(selectedReport.total_treatment || 1)) *
+                            100
+                          ).toFixed(1)}
+                          % dari total treatment
+                        </div>
+                      )}
                     </div>
                   </div>
 
