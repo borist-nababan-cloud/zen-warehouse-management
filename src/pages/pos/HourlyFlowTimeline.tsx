@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
-import { ArrowDown, ArrowUp, Calendar, Clock } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Calendar, CalendarCheck, Clock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import type {
+  TherapistFlowBooking,
   TherapistFlowGuest,
   TherapistFlowMaster,
   TherapistFlowRow,
@@ -80,29 +81,50 @@ const NEUTRAL_SHIFT_STYLE: ShiftPaletteStyle = {
     'bg-zen-linen text-zen-charcoal border-zen-border dark:bg-zen-stone dark:text-zen-charcoal',
 }
 
-interface PositionedGanttBar {
-  guest: TherapistFlowGuest
-  lane: number
-  leftPct: number
-  widthPct: number
-  treatRatioPct: number
-  bufferRatioPct: number
-  showBufferLabel: boolean
-  origStartStr: string
-  origEndStr: string
-  adjEndStr: string
-  extraMinutes: number
-  serviceText: string
-  tooltipText: string
-}
+type PositionedGanttBar =
+  | {
+      kind: 'POS'
+      guest: TherapistFlowGuest
+      lane: number
+      leftPct: number
+      widthPct: number
+      treatRatioPct: number
+      bufferRatioPct: number
+      showBufferLabel: boolean
+      origStartStr: string
+      origEndStr: string
+      adjEndStr: string
+      extraMinutes: number
+      serviceText: string
+      tooltipText: string
+    }
+  | {
+      kind: 'BOOKING'
+      booking: TherapistFlowBooking
+      hasConflict: boolean
+      lane: number
+      leftPct: number
+      widthPct: number
+      treatRatioPct: number
+      bufferRatioPct: number
+      showBufferLabel: boolean
+      origStartStr: string
+      origEndStr: string
+      adjEndStr: string
+      extraMinutes: number
+      tooltipText: string
+    }
 
-interface ParsedGuestInterval {
-  guest: TherapistFlowGuest
+interface ParsedTimelineInterval {
+  kind: 'POS' | 'BOOKING'
+  guest?: TherapistFlowGuest
+  booking?: TherapistFlowBooking
   startMin: number
   origEndMin: number
   visualTreatEndMin: number
   rawAdjEndMin: number
   displayAdjEndMin: number
+  hasConflict: boolean
 }
 
 function buildPaletteMap(rows: TherapistFlowRow[]): Map<string, ShiftPaletteStyle> {
@@ -224,8 +246,13 @@ function compareMergedAllRows(
   return a.kodekaryawan.localeCompare(b.kodekaryawan)
 }
 
-function buildGuestIntervals(guests: TherapistFlowGuest[]): ParsedGuestInterval[] {
-  const parsed: ParsedGuestInterval[] = []
+function buildTimelineIntervals(
+  guests: TherapistFlowGuest[],
+  bookings: TherapistFlowBooking[],
+  checkConflicts: boolean
+): ParsedTimelineInterval[] {
+  const parsed: ParsedTimelineInterval[] = []
+
   for (const guest of guests) {
     const startMin = parseTimeToMinutes(guest.start_time)
     if (startMin === null) continue
@@ -235,22 +262,65 @@ function buildGuestIntervals(guests: TherapistFlowGuest[]): ParsedGuestInterval[
     const extraMin = Math.max(0, guest.extra_minutes ?? 0)
     const rawAdjEndMin = origEndMin + extraMin
     parsed.push({
+      kind: 'POS',
       guest,
       startMin,
       origEndMin,
       visualTreatEndMin,
       rawAdjEndMin,
       displayAdjEndMin: rawAdjEndMin,
+      hasConflict: false,
+    })
+  }
+
+  for (const booking of bookings) {
+    const startMin = parseTimeToMinutes(booking.booking_time)
+    if (startMin === null) continue
+    const durationMin = Math.max(15, booking.estimated_duration_minutes || 60)
+    const origEndMin = startMin + durationMin
+    const extraMin = Math.max(0, booking.extra_minutes ?? 0)
+    const rawAdjEndMin = origEndMin + extraMin
+    parsed.push({
+      kind: 'BOOKING',
+      booking,
+      startMin,
+      origEndMin,
+      visualTreatEndMin: origEndMin,
+      rawAdjEndMin,
+      displayAdjEndMin: rawAdjEndMin,
+      hasConflict: false,
     })
   }
 
   parsed.sort((a, b) => a.startMin - b.startMin)
 
+  // Potong ekor buffer hanya untuk POS->POS berurutan; dan tandai konflik pada booking bila beririsan
   for (let i = 0; i < parsed.length - 1; i += 1) {
     const curr = parsed[i]
     const next = parsed[i + 1]
-    if (next.startMin >= curr.visualTreatEndMin && next.startMin < curr.displayAdjEndMin) {
+    if (
+      curr.kind === 'POS' &&
+      next.kind === 'POS' &&
+      next.startMin >= curr.visualTreatEndMin &&
+      next.startMin < curr.displayAdjEndMin
+    ) {
       curr.displayAdjEndMin = next.startMin
+    }
+  }
+
+  if (checkConflicts) {
+    for (let i = 0; i < parsed.length; i += 1) {
+      const a = parsed[i]
+      if (a.kind !== 'BOOKING') continue
+      for (let j = 0; j < parsed.length; j += 1) {
+        if (i === j) continue
+        const b = parsed[j]
+        const bEnd = b.kind === 'POS' ? b.displayAdjEndMin : b.visualTreatEndMin
+        if (a.startMin < bEnd && a.visualTreatEndMin > b.startMin) {
+          a.hasConflict = true
+          break
+        }
+      }
     }
   }
 
@@ -259,11 +329,13 @@ function buildGuestIntervals(guests: TherapistFlowGuest[]): ParsedGuestInterval[
 
 function computeGanttBars(
   guests: TherapistFlowGuest[],
+  bookings: TherapistFlowBooking[],
   windowStartMin: number,
   windowEndMin: number,
-  kodeOutlet: string
-): { bars: PositionedGanttBar[]; laneCount: number; intervals: ParsedGuestInterval[] } {
-  const intervals = buildGuestIntervals(guests)
+  kodeOutlet: string,
+  checkConflicts = true
+): { bars: PositionedGanttBar[]; laneCount: number; intervals: ParsedTimelineInterval[] } {
+  const intervals = buildTimelineIntervals(guests, bookings, checkConflicts)
   const totalWindowMin = Math.max(60, windowEndMin - windowStartMin)
   const laneEnds: number[] = []
   const bars: PositionedGanttBar[] = []
@@ -292,43 +364,82 @@ function computeGanttBars(
     const treatRatioPct = (treatSpan / totalVisSpan) * 100
     const bufferRatioPct = (bufferSpan / totalVisSpan) * 100
 
-    const origStartStr = item.guest.start_time ? item.guest.start_time.slice(0, 5) : '-'
-    const origEndStr = item.guest.end_time ? item.guest.end_time.slice(0, 5) : '-'
-    const adjEndStr = (item.guest.adjusted_end_time || item.guest.end_time || '').slice(0, 5)
-    const extraMinutes = item.guest.extra_minutes ?? 0
-    const serviceText = formatGuestServicesText(item.guest)
-    const roomStr = formatRoomShort(item.guest.room_id, kodeOutlet)
-    const isRequest = (item.guest.byrequest || '').toUpperCase().trim() === 'Y'
+    if (item.kind === 'BOOKING' && item.booking) {
+      const bk = item.booking
+      const tooltipLines = [
+        `BOOKING ${bk.booking_number} • ${bk.guest_name}${bk.guest_gender ? ` (${bk.guest_gender})` : ''}`,
+        `Jadwal: ${bk.booking_time}–${bk.estimated_end_time} (Est. ${bk.estimated_duration_minutes} mnt ${bk.service_type})`,
+      ]
+      if (bk.extra_minutes > 0 && bk.adjusted_end_time) {
+        tooltipLines.push(`Jeda persiapan (+${bk.extra_minutes} mnt) → Siap ${bk.adjusted_end_time}`)
+      }
+      if (item.hasConflict) {
+        tooltipLines.push('PERINGATAN: Jam booking berpotensi bentrok dengan jadwal terapis lain!')
+      }
+      if (bk.guest_notes || bk.booking_notes) {
+        tooltipLines.push(`Catatan: ${bk.guest_notes || bk.booking_notes}`)
+      }
 
-    const tooltipLines = [
-      `${item.guest.nama_customer || '-'}${isRequest ? ' [REQ]' : ''} • Rm ${roomStr}`,
-      `Treatment: ${origStartStr}–${origEndStr} (${item.guest.status_trans === 'STARTED' ? 'Berlangsung' : 'Selesai'})`,
-    ]
-    if (extraMinutes > 0 && adjEndStr) {
-      tooltipLines.push(`Jeda istirahat/persiapan (+${extraMinutes} mnt ${item.guest.typejasa || ''}) → Siap ${adjEndStr}`)
-    }
-    tooltipLines.push(`Layanan (BJ/BA): ${serviceText}`)
-    if (item.guest.is_cross_dept && item.guest.guest_service_label) {
-      tooltipLines.push(
-        `Dual Kompetensi • Layanan ${item.guest.guest_service_label} (${item.guest.guest_kodekaryawan || '-'})`
-      )
+      bars.push({
+        kind: 'BOOKING',
+        booking: bk,
+        hasConflict: item.hasConflict,
+        lane: assignedLane,
+        leftPct,
+        widthPct,
+        treatRatioPct,
+        bufferRatioPct,
+        showBufferLabel: bufferSpan >= 20 && bk.extra_minutes > 0,
+        origStartStr: bk.booking_time,
+        origEndStr: bk.estimated_end_time,
+        adjEndStr: bk.adjusted_end_time,
+        extraMinutes: bk.extra_minutes,
+        tooltipText: tooltipLines.join('\n'),
+      })
+      continue
     }
 
-    bars.push({
-      guest: item.guest,
-      lane: assignedLane,
-      leftPct,
-      widthPct,
-      treatRatioPct,
-      bufferRatioPct,
-      showBufferLabel: bufferSpan >= 20 && extraMinutes > 0,
-      origStartStr,
-      origEndStr,
-      adjEndStr,
-      extraMinutes,
-      serviceText,
-      tooltipText: tooltipLines.join('\n'),
-    })
+    if (item.kind === 'POS' && item.guest) {
+      const g = item.guest
+      const origStartStr = g.start_time ? g.start_time.slice(0, 5) : '-'
+      const origEndStr = g.end_time ? g.end_time.slice(0, 5) : '-'
+      const adjEndStr = (g.adjusted_end_time || g.end_time || '').slice(0, 5)
+      const extraMinutes = g.extra_minutes ?? 0
+      const serviceText = formatGuestServicesText(g)
+      const roomStr = formatRoomShort(g.room_id, kodeOutlet)
+      const isRequest = (g.byrequest || '').toUpperCase().trim() === 'Y'
+
+      const tooltipLines = [
+        `${g.nama_customer || '-'}${isRequest ? ' [REQ]' : ''} • Rm ${roomStr}`,
+        `Treatment: ${origStartStr}–${origEndStr} (${g.status_trans === 'STARTED' ? 'Berlangsung' : 'Selesai'})`,
+      ]
+      if (extraMinutes > 0 && adjEndStr) {
+        tooltipLines.push(`Jeda istirahat/persiapan (+${extraMinutes} mnt ${g.typejasa || ''}) → Siap ${adjEndStr}`)
+      }
+      tooltipLines.push(`Layanan (BJ/BA): ${serviceText}`)
+      if (g.is_cross_dept && g.guest_service_label) {
+        tooltipLines.push(
+          `Dual Kompetensi • Layanan ${g.guest_service_label} (${g.guest_kodekaryawan || '-'})`
+        )
+      }
+
+      bars.push({
+        kind: 'POS',
+        guest: g,
+        lane: assignedLane,
+        leftPct,
+        widthPct,
+        treatRatioPct,
+        bufferRatioPct,
+        showBufferLabel: bufferSpan >= 20 && extraMinutes > 0,
+        origStartStr,
+        origEndStr,
+        adjEndStr,
+        extraMinutes,
+        serviceText,
+        tooltipText: tooltipLines.join('\n'),
+      })
+    }
   }
 
   return { bars, laneCount: Math.max(1, laneEnds.length), intervals }
@@ -392,23 +503,29 @@ function getSegmentTheme(guest: TherapistFlowGuest, isCrossHighlight: boolean): 
 export interface HourlyFlowTimelineProps {
   bmRows: TherapistFlowRow[]
   rfRows: TherapistFlowRow[]
+  unassignedBookings?: TherapistFlowBooking[]
+  showBookings: boolean
   master?: TherapistFlowMaster
   settings?: TherapistFlowSettings
   kodeOutlet: string
   dateStr: string
   isLoading: boolean
   onSelectTherapist: (row: TherapistFlowRow, sectionLabel: string) => void
+  onSelectBooking: (booking: TherapistFlowBooking) => void
 }
 
 export function HourlyFlowTimeline({
   bmRows,
   rfRows,
+  unassignedBookings = [],
+  showBookings,
   master,
   settings,
   kodeOutlet,
   dateStr,
   isLoading,
   onSelectTherapist,
+  onSelectBooking,
 }: HourlyFlowTimelineProps) {
   const [deptFilter, setDeptFilter] = useState<HourlyDeptFilter>('ALL')
   const [showPassedHours, setShowPassedHours] = useState<boolean>(false)
@@ -473,15 +590,45 @@ export function HourlyFlowTimeline({
 
   const rowLayouts = useMemo(() => {
     return activeRows.map((row) => {
+      const rowBookings = showBookings ? row.bookings || [] : []
       const { bars, laneCount, intervals } = computeGanttBars(
         row.guests,
+        rowBookings,
         windowStartMin,
         windowEndMin,
-        kodeOutlet
+        kodeOutlet,
+        true
       )
       return { row, bars, laneCount, intervals }
     })
-  }, [activeRows, windowStartMin, windowEndMin, kodeOutlet])
+  }, [activeRows, showBookings, windowStartMin, windowEndMin, kodeOutlet])
+
+  const unassignedGroups = useMemo(() => {
+    if (!showBookings || unassignedBookings.length === 0) return []
+    const groups: Array<{ key: 'BM' | 'RF'; label: string; items: TherapistFlowBooking[] }> = []
+
+    const bmItems = unassignedBookings.filter((b) => b.service_type === 'BM')
+    const rfItems = unassignedBookings.filter((b) => b.service_type === 'RF')
+
+    if ((deptFilter === 'ALL' || deptFilter === 'BM') && bmItems.length > 0) {
+      groups.push({ key: 'BM', label: 'Belum Assign (BM)', items: bmItems })
+    }
+    if ((deptFilter === 'ALL' || deptFilter === 'RF') && rfItems.length > 0) {
+      groups.push({ key: 'RF', label: 'Belum Assign (RF)', items: rfItems })
+    }
+
+    return groups.map((g) => {
+      const { bars, laneCount, intervals } = computeGanttBars(
+        [],
+        g.items,
+        windowStartMin,
+        windowEndMin,
+        kodeOutlet,
+        false
+      )
+      return { ...g, bars, laneCount, intervals }
+    })
+  }, [showBookings, unassignedBookings, deptFilter, windowStartMin, windowEndMin, kodeOutlet])
 
   const busyCountByHour = useMemo(() => {
     const counts = new Map<number, number>()
@@ -491,7 +638,7 @@ export function HourlyFlowTimeline({
       let cnt = 0
       for (const layout of rowLayouts) {
         const hasTreatmentInSlot = layout.intervals.some(
-          (iv) => iv.startMin < slotEnd && iv.visualTreatEndMin > slotStart
+          (iv) => iv.kind === 'POS' && iv.startMin < slotEnd && iv.visualTreatEndMin > slotStart
         )
         if (hasTreatmentInSlot) cnt += 1
       }
@@ -499,6 +646,32 @@ export function HourlyFlowTimeline({
     }
     return counts
   }, [visibleHours, rowLayouts])
+
+  const bookingCountByHour = useMemo(() => {
+    const counts = new Map<number, number>()
+    if (!showBookings) return counts
+    for (const h of visibleHours) {
+      const slotStart = h * 60
+      const slotEnd = (h + 1) * 60
+      let cnt = 0
+      for (const layout of rowLayouts) {
+        for (const iv of layout.intervals) {
+          if (iv.kind === 'BOOKING' && iv.startMin < slotEnd && iv.visualTreatEndMin > slotStart) {
+            cnt += 1
+          }
+        }
+      }
+      for (const ug of unassignedGroups) {
+        for (const iv of ug.intervals) {
+          if (iv.kind === 'BOOKING' && iv.startMin < slotEnd && iv.visualTreatEndMin > slotStart) {
+            cnt += 1
+          }
+        }
+      }
+      counts.set(h, cnt)
+    }
+    return counts
+  }, [showBookings, visibleHours, rowLayouts, unassignedGroups])
 
   const showNowLine = localMinuteOfDay >= windowStartMin && localMinuteOfDay <= windowEndMin
   const nowLineLeftPct =
@@ -625,6 +798,18 @@ export function HourlyFlowTimeline({
           <span className="h-2.5 w-4 rounded-xs border border-dashed border-indigo-400 bg-indigo-100 dark:bg-indigo-950/75" />
           Dual Kompetensi (Lintas Dept)
         </span>
+        {showBookings && (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-4 rounded-xs border border-dashed border-violet-400 bg-violet-100 dark:bg-violet-950/75" />
+              Booking (Est. 60m)
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="h-3 w-3" />
+              Potensi Bentrok
+            </span>
+          </>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <span
             className="h-2.5 w-5 rounded-xs border border-dashed border-zen-matcha/50"
@@ -665,6 +850,7 @@ export function HourlyFlowTimeline({
               {visibleHours.map((hour) => {
                 const isCurrentSlot = hour === localHour
                 const busyCnt = busyCountByHour.get(hour) ?? 0
+                const bookCnt = bookingCountByHour.get(hour) ?? 0
                 return (
                   <div
                     key={hour}
@@ -681,7 +867,7 @@ export function HourlyFlowTimeline({
                     >
                       {formatHourRangeLabel(hour)}
                     </div>
-                    <div className="mt-0.5 flex items-center justify-center gap-1 text-[9.5px] leading-none">
+                    <div className="mt-0.5 flex items-center justify-center gap-1 text-[9.5px] leading-none flex-wrap">
                       <span
                         className={`rounded-full px-1.5 py-0.5 font-mono font-semibold ${
                           busyCnt > 0
@@ -691,6 +877,11 @@ export function HourlyFlowTimeline({
                       >
                         {busyCnt} sibuk
                       </span>
+                      {showBookings && bookCnt > 0 && (
+                        <span className="rounded-full border border-violet-300 bg-violet-100 px-1.5 py-0.5 font-mono font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-950/70 dark:text-violet-200">
+                          {bookCnt} book
+                        </span>
+                      )}
                       {isCurrentSlot && (
                         <span className="rounded bg-rose-500 px-1 py-0.5 text-[8.5px] font-bold text-white">
                           KINI
@@ -713,6 +904,127 @@ export function HourlyFlowTimeline({
               )}
             </div>
           </div>
+
+          {/* Baris Pinned: Booking Belum Assign Terapis */}
+          {!isLoading &&
+            unassignedGroups.map((ug) => {
+              const rowHeightPx = ug.laneCount * LANE_HEIGHT_PX + 10
+              const hiddenCount = Math.max(0, ug.items.length - ug.bars.length)
+              return (
+                <div
+                  key={`unassigned-${ug.key}`}
+                  className="flex border-b-2 border-violet-300 dark:border-violet-700 bg-violet-50/65 dark:bg-violet-950/30"
+                  style={{ minHeight: `${rowHeightPx}px` }}
+                >
+                  <div className="sticky left-0 z-10 w-[265px] sm:w-[295px] shrink-0 px-2.5 py-1.5 bg-[#f4efff] dark:bg-[#231936] border-l-4 border-l-violet-500 shadow-[1px_0_0_0_var(--color-zen-border)] flex flex-col justify-center gap-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-xs text-violet-900 dark:text-violet-200">
+                        <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+                        {ug.label}
+                      </span>
+                      <span className="rounded-full bg-violet-200/80 dark:bg-violet-900/70 px-1.5 py-0.2 font-mono text-[10.5px] font-extrabold text-violet-900 dark:text-violet-100">
+                        {ug.items.length}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-violet-800/80 dark:text-violet-300/80 leading-tight">
+                      Tarik lurus ke bawah untuk cari terapis kosong pada jam yang sama
+                    </p>
+                    {hiddenCount > 0 && !showPassedHours && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPassedHours(true)}
+                        className="self-start rounded border border-amber-300 bg-amber-100/90 hover:bg-amber-200/90 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 cursor-pointer transition-colors"
+                      >
+                        +{hiddenCount} di jam terlewat (Tampilkan)
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    className="relative flex-1"
+                    style={{ minWidth: `${trackMinWidthPx}px`, height: `${rowHeightPx}px` }}
+                  >
+                    <div
+                      className="absolute inset-0 grid pointer-events-none"
+                      style={{
+                        gridTemplateColumns: `repeat(${visibleHours.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {visibleHours.map((hour) => (
+                        <div
+                          key={hour}
+                          className={`border-l border-violet-200/80 dark:border-violet-800/60 ${
+                            hour === localHour ? 'bg-zen-matcha/5 dark:bg-zen-matcha/10' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    {showNowLine && (
+                      <div
+                        className="pointer-events-none absolute top-0 bottom-0 z-10 border-l-2 border-rose-500/65"
+                        style={{ left: `${nowLineLeftPct}%` }}
+                      />
+                    )}
+
+                    {ug.bars.map((bar) => {
+                      if (bar.kind !== 'BOOKING') return null
+                      const bk = bar.booking
+                      return (
+                        <button
+                          key={`pin-${bk.guest_id}`}
+                          type="button"
+                          onClick={() => onSelectBooking(bk)}
+                          title={bar.tooltipText}
+                          style={{
+                            left: `${bar.leftPct}%`,
+                            width: `${bar.widthPct}%`,
+                            top: `${bar.lane * LANE_HEIGHT_PX + 5}px`,
+                            height: `${BAR_HEIGHT_PX}px`,
+                          }}
+                          className="absolute z-15 flex overflow-hidden rounded-lg border border-dashed border-violet-500 bg-white/95 dark:bg-zen-paper/95 shadow-2xs transition-transform hover:z-20 hover:brightness-97 cursor-pointer text-left"
+                        >
+                          <div
+                            style={{ width: `${bar.treatRatioPct}%` }}
+                            className="h-full min-w-0 px-2 py-1 flex flex-col justify-between bg-violet-100/90 dark:bg-violet-950/75"
+                          >
+                            <div className="flex items-center justify-between gap-1 leading-tight min-w-0">
+                              <span className="font-mono text-[10px] font-extrabold text-violet-900 dark:text-violet-200 shrink-0">
+                                {bar.origStartStr}–{bar.origEndStr}
+                              </span>
+                              <span className="rounded border border-violet-400 bg-white/80 dark:bg-violet-900 px-1 text-[8.5px] font-bold text-violet-900 dark:text-violet-100 shrink-0">
+                                {bk.service_type}
+                              </span>
+                            </div>
+                            <div className="truncate text-[11px] font-bold text-zen-charcoal leading-tight">
+                              {bk.guest_name}
+                              {bk.guest_gender ? ` (${bk.guest_gender})` : ''}
+                            </div>
+                          </div>
+
+                          {bar.bufferRatioPct > 0 && (
+                            <div
+                              style={{
+                                width: `${bar.bufferRatioPct}%`,
+                                background:
+                                  'repeating-linear-gradient(135deg, rgba(139,92,246,0.16) 0px, rgba(139,92,246,0.16) 5px, rgba(139,92,246,0.04) 5px, rgba(139,92,246,0.04) 10px)',
+                              }}
+                              className="h-full min-w-0 border-l border-dashed border-violet-300 dark:border-violet-700 px-1 flex flex-col items-center justify-center"
+                            >
+                              {bar.showBufferLabel && (
+                                <span className="font-mono text-[9px] font-bold text-violet-800 dark:text-violet-200 whitespace-nowrap">
+                                  +{bar.extraMinutes}m
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
 
           {/* Body Rows */}
           {isLoading ? (
@@ -865,8 +1177,99 @@ export function HourlyFlowTimeline({
                         />
                       )}
 
-                      {/* Dual-Segment Transaction Bars */}
+                      {/* Dual-Segment Transaction & Booking Bars */}
                       {bars.map((bar) => {
+                        if (bar.kind === 'BOOKING') {
+                          const bk = bar.booking
+                          const rowDeptShort = row.departemen === 'TB' ? 'BM' : 'RF'
+                          const isCrossBk = Boolean(
+                            bk.is_cross_dept || bk.service_type !== rowDeptShort
+                          )
+                          return (
+                            <button
+                              key={`bk-${bk.guest_id}`}
+                              type="button"
+                              onClick={() => onSelectBooking(bk)}
+                              title={bar.tooltipText}
+                              style={{
+                                left: `${bar.leftPct}%`,
+                                width: `${bar.widthPct}%`,
+                                top: `${bar.lane * LANE_HEIGHT_PX + 5}px`,
+                                height: `${BAR_HEIGHT_PX}px`,
+                              }}
+                              className={`absolute z-15 flex overflow-hidden rounded-lg border border-dashed shadow-2xs transition-transform hover:z-20 hover:brightness-97 cursor-pointer text-left ${
+                                bar.hasConflict
+                                  ? 'border-rose-500 ring-1 ring-rose-400/70'
+                                  : 'border-violet-400 dark:border-violet-600'
+                              }`}
+                            >
+                              <div
+                                style={{ width: `${bar.treatRatioPct}%` }}
+                                className="h-full min-w-0 px-2 py-1 flex flex-col justify-between bg-violet-100/90 dark:bg-violet-950/75"
+                              >
+                                <div className="flex items-center justify-between gap-1.5 leading-tight min-w-0">
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <CalendarCheck className="h-3 w-3 shrink-0 text-violet-700 dark:text-violet-300" />
+                                    <span className="font-mono text-[10px] font-bold shrink-0 text-violet-900 dark:text-violet-200">
+                                      {bar.origStartStr}–{bar.origEndStr}
+                                    </span>
+                                    <span className="truncate text-[11.5px] font-bold text-zen-charcoal">
+                                      {bk.guest_name}
+                                      {bk.guest_gender ? ` (${bk.guest_gender})` : ''}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {bar.hasConflict && (
+                                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1 text-[8.5px] font-bold text-white">
+                                        <AlertTriangle className="h-2.5 w-2.5" />
+                                        Bentrok
+                                      </span>
+                                    )}
+                                    {(deptFilter === 'ALL' || isCrossBk) && (
+                                      <span className="rounded border border-violet-300 bg-white/80 dark:bg-violet-900 px-1 text-[8.5px] font-bold text-violet-900 dark:text-violet-100">
+                                        {bk.service_type}
+                                      </span>
+                                    )}
+                                    <span className="rounded border border-violet-300 bg-violet-200/80 dark:bg-violet-900 px-1 text-[8.5px] font-bold text-violet-950 dark:text-violet-100">
+                                      BOOK
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="truncate text-[10px] font-medium text-violet-900/80 dark:text-violet-200/80 leading-tight">
+                                  Est. {bk.estimated_duration_minutes}m • {bk.booking_number}
+                                  {bk.guest_notes ? ` • ${bk.guest_notes}` : ''}
+                                </div>
+                              </div>
+
+                              {bar.bufferRatioPct > 0 && (
+                                <div
+                                  style={{
+                                    width: `${bar.bufferRatioPct}%`,
+                                    background:
+                                      'repeating-linear-gradient(135deg, rgba(139,92,246,0.16) 0px, rgba(139,92,246,0.16) 5px, rgba(139,92,246,0.04) 5px, rgba(139,92,246,0.04) 10px)',
+                                  }}
+                                  className="h-full min-w-0 border-l border-dashed border-violet-300 dark:border-violet-700 px-1 flex flex-col items-center justify-center"
+                                >
+                                  {bar.showBufferLabel && (
+                                    <>
+                                      <span className="font-mono text-[9px] font-bold leading-tight whitespace-nowrap text-violet-800 dark:text-violet-200">
+                                        +{bar.extraMinutes}m
+                                      </span>
+                                      {bar.adjEndStr && (
+                                        <span className="font-mono text-[9.5px] font-extrabold leading-none whitespace-nowrap text-violet-800 dark:text-violet-200">
+                                          →{bar.adjEndStr}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </button>
+                          )
+                        }
+
                         const { guest } = bar
                         const isRequest = (guest.byrequest || '').toUpperCase().trim() === 'Y'
                         const rowDeptShort = row.departemen === 'TB' ? 'BM' : 'RF'

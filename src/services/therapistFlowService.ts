@@ -25,6 +25,32 @@ export interface TherapistFlowGuest {
   services?: TherapistFlowServiceItem[]
 }
 
+export interface TherapistFlowBooking {
+  guest_id: string
+  booking_id: string
+  booking_number: string
+  booking_status: 'PENDING_APPROVAL' | 'CONFIRMED' | string
+  source: string
+  booking_time: string
+  estimated_end_time: string
+  adjusted_end_time: string
+  estimated_duration_minutes: number
+  extra_minutes: number
+  guest_order: number
+  guest_name: string
+  guest_gender: 'L' | 'P' | string | null
+  guest_phone_wa: string | null
+  guest_notes: string | null
+  contact_name: string | null
+  booking_notes: string | null
+  service_type: 'RF' | 'BM'
+  therapist_kodekaryawan: string | null
+  therapist_idkaryawan: string | null
+  therapist_name: string | null
+  is_cross_dept?: boolean
+  is_unlisted_therapist?: boolean
+}
+
 export type TherapistFlowAttendanceStatus = 'PRESENT' | 'CLOCKED_OUT' | 'ABSENT'
 export type TherapistFlowJadwalStatus = 'SCHEDULED' | 'OFF' | 'NO_JADWAL'
 export type TherapistFlowLeaveType = 'CUTI' | 'IJIN'
@@ -63,6 +89,10 @@ export interface TherapistFlowRow {
   cross_dept_guests?: number
   active_started_count: number
   guests: TherapistFlowGuest[]
+  total_bookings?: number
+  own_dept_bookings?: number
+  cross_dept_bookings?: number
+  bookings?: TherapistFlowBooking[]
 }
 
 export interface TherapistFlowMaster {
@@ -83,6 +113,11 @@ export interface TherapistFlowSummary {
   rf_present: number
   rf_guests: number
   total_active_started: number
+  bm_bookings?: number
+  rf_bookings?: number
+  unassigned_bm_bookings?: number
+  unassigned_rf_bookings?: number
+  total_active_bookings?: number
 }
 
 export interface TherapistFlowSettings {
@@ -124,11 +159,13 @@ export interface TherapistFlowResponse {
   tanggal: string
   today_wib: string
   is_outlet_locked: boolean
+  can_manage_booking?: boolean
   settings?: TherapistFlowSettings
   master: TherapistFlowMaster
   summary: TherapistFlowSummary
   bm_rows: TherapistFlowRow[]
   rf_rows: TherapistFlowRow[]
+  unassigned_bookings?: TherapistFlowBooking[]
 }
 
 export const therapistFlowService = {

@@ -28,6 +28,7 @@ import { MasterTargetPage } from './pages/posdashboard/MasterTargetPage'
 import { GcListPage } from './pages/pos/GcListPage'
 import { GcComplimentPage } from './pages/pos/GcComplimentPage'
 import { TherapistFlowPage } from './pages/pos/TherapistFlowPage'
+import { BookingPage } from './pages/pos/BookingPage'
 import { OutletInfoPage } from './pages/master/OutletInfoPage'
 import { IssueCategoriesPage } from './pages/master/IssueCategoriesPage'
 import { ShrinkageCategoriesPage } from './pages/master/ShrinkageCategoriesPage'
@@ -307,6 +308,16 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[5, 6, 8, 11, 13, 14, 15, 16, 19, 20]} strictRoles>
                 <TherapistFlowPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* POS - Booking */}
+          <Route
+            path="/pos/booking"
+            element={
+              <ProtectedRoute allowedRoles={[5, 6, 8, 11, 13, 14, 15, 16, 19, 20]} strictRoles>
+                <BookingPage />
               </ProtectedRoute>
             }
           />

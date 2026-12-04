@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Calendar,
+  CalendarCheck,
   Clock,
   Info,
   Lock,
@@ -16,6 +17,7 @@ import {
   SlidersHorizontal,
   Store,
   Timer,
+  UserCheck,
   Users,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -51,14 +53,17 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuthUser } from '@/hooks/useAuth'
 import { getWIBDateParts, getWIBLiveClockString } from '@/lib/dateUtils'
+import { posBookingService } from '@/services/posBookingService'
 import {
   therapistFlowService,
+  type TherapistFlowBooking,
   type TherapistFlowGuest,
   type TherapistFlowMaster,
   type TherapistFlowRow,
 } from '@/services/therapistFlowService'
 import type { MasterOutlet } from '@/types/database'
 import { HourlyFlowTimeline } from './HourlyFlowTimeline'
+import { TherapistFastSearch } from './TherapistFastSearch'
 
 type FlowTabValue = 'today_guest' | 'today_hour' | 'yesterday_flow'
 type DeptSubTabValue = 'BM' | 'RF'
@@ -504,13 +509,61 @@ function AttendanceBadge({ row, compact = false }: { row: TherapistFlowRow; comp
   )
 }
 
+type FlowSlotItem =
+  | { kind: 'POS'; sortKey: string; guest: TherapistFlowGuest }
+  | { kind: 'BOOKING'; sortKey: string; booking: TherapistFlowBooking }
+
+function buildBookingCardTooltip(booking: TherapistFlowBooking): string {
+  const parts: string[] = [
+    `BOOKING ${booking.booking_number}`,
+    `Jam: ${booking.booking_time}–${booking.estimated_end_time} (Est. 60 mnt)`,
+    `Tamu: ${booking.guest_name}${booking.guest_gender ? ` (${booking.guest_gender})` : ''}`,
+    `Layanan: ${booking.service_type}`,
+  ]
+  if (booking.is_cross_dept) {
+    parts.push(`Lintas Dept (${booking.service_type})`)
+  }
+  if (booking.guest_notes) {
+    parts.push(`Catatan Tamu: ${booking.guest_notes}`)
+  } else if (booking.booking_notes) {
+    parts.push(`Catatan: ${booking.booking_notes}`)
+  }
+  return parts.join(' • ')
+}
+
+function mergeRowSlotItems(
+  row: TherapistFlowRow,
+  includeBookings: boolean
+): FlowSlotItem[] {
+  const items: FlowSlotItem[] = (row.guests || []).map((guest) => ({
+    kind: 'POS' as const,
+    sortKey: (guest.start_time || '99:99:99').slice(0, 8),
+    guest,
+  }))
+
+  if (includeBookings && row.bookings && row.bookings.length > 0) {
+    for (const booking of row.bookings) {
+      items.push({
+        kind: 'BOOKING',
+        sortKey: `${(booking.booking_time || '99:99').slice(0, 5)}:00`,
+        booking,
+      })
+    }
+  }
+
+  items.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+  return items
+}
+
 interface FlowTableProps {
   title: string
   subtitle: string
   rows: TherapistFlowRow[]
   kodeOutlet: string
   isLoading: boolean
+  includeBookings: boolean
   onSelectTherapist: (row: TherapistFlowRow, sectionLabel: string) => void
+  onSelectBooking: (booking: TherapistFlowBooking) => void
 }
 
 function FlowTable({
@@ -519,7 +572,9 @@ function FlowTable({
   rows,
   kodeOutlet,
   isLoading,
+  includeBookings,
   onSelectTherapist,
+  onSelectBooking,
 }: FlowTableProps) {
   const shiftPaletteMap = useMemo(() => buildShiftPaletteMap(rows), [rows])
 
@@ -584,7 +639,9 @@ function FlowTable({
                   (prevGroupKey !== currGroupKey ||
                     (prevRow.sort_bucket ?? 0) !== (row.sort_bucket ?? 0))
               )
-              const extraGuests = Math.max(0, row.total_guests - 5)
+              const slotItems = mergeRowSlotItems(row, includeBookings)
+              const rowBookingCount = includeBookings ? row.total_bookings ?? row.bookings?.length ?? 0 : 0
+              const extraGuests = Math.max(0, slotItems.length - 5)
               const groupStyle = getRowShiftPaletteStyle(row, shiftPaletteMap)
 
               return (
@@ -635,10 +692,10 @@ function FlowTable({
                     </span>
                   </TableCell>
 
-                  {/* 5..9. Guest 1 .. Guest 5 (kompak) */}
+                  {/* 5..9. Guest 1 .. Guest 5 (Opsi 1A: POS + BOOKING kronologis) */}
                   {GUEST_COLUMNS.map((guestIdx) => {
-                    const guest: TherapistFlowGuest | undefined = row.guests[guestIdx]
-                    if (!guest) {
+                    const slotItem = slotItems[guestIdx]
+                    if (!slotItem) {
                       return (
                         <TableCell
                           key={`${row.kodekaryawan}-g-${guestIdx}`}
@@ -649,6 +706,61 @@ function FlowTable({
                       )
                     }
 
+                    if (slotItem.kind === 'BOOKING') {
+                      const bk = slotItem.booking
+                      const isCrossDept = Boolean(bk.is_cross_dept)
+                      return (
+                        <TableCell
+                          key={`${row.kodekaryawan}-bk-${bk.guest_id}`}
+                          className="align-middle p-1"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelectBooking(bk)}
+                            title={buildBookingCardTooltip(bk)}
+                            className="w-full text-left rounded-md border border-dashed border-violet-400 bg-violet-50/90 hover:bg-violet-100/80 dark:border-violet-600 dark:bg-violet-950/45 dark:hover:bg-violet-950/70 px-2 py-1 transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-1 leading-tight">
+                              <span className="flex items-center gap-0.5 shrink-0 font-mono">
+                                <CalendarCheck className="h-2.5 w-2.5 shrink-0 text-violet-700 dark:text-violet-300" />
+                                <span className="text-xs font-extrabold text-violet-900 dark:text-violet-200">
+                                  {bk.booking_time}
+                                </span>
+                                <span className="text-[9.5px] font-medium text-violet-700/80 dark:text-violet-300/80">
+                                  (~60m)
+                                </span>
+                              </span>
+
+                              <span className="flex items-center gap-1 shrink-0">
+                                {isCrossDept && (
+                                  <span className="rounded border border-indigo-300 bg-indigo-100 px-1 text-[9px] font-bold text-indigo-900 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">
+                                    {bk.service_type}
+                                  </span>
+                                )}
+                                <span className="rounded border border-violet-300 bg-violet-100 px-1 text-[9px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-900/70 dark:text-violet-100">
+                                  BOOKING
+                                </span>
+                              </span>
+                            </div>
+
+                            <div className="mt-0.5 flex items-center justify-between gap-1.5 leading-tight">
+                              <span
+                                className="truncate text-[11.5px] font-semibold text-zen-charcoal"
+                                title={bk.guest_name}
+                              >
+                                {bk.guest_name}
+                                {bk.guest_gender ? ` (${bk.guest_gender})` : ''}
+                              </span>
+                              <span className="shrink-0 font-mono text-[9.5px] text-violet-800/80 dark:text-violet-300/80">
+                                {(bk.booking_number || '').split('.').slice(-1)[0]}
+                              </span>
+                            </div>
+                          </button>
+                        </TableCell>
+                      )
+                    }
+
+                    const guest = slotItem.guest
                     const isRequest = (guest.byrequest || '').toUpperCase().trim() === 'Y'
                     const isCrossDept = Boolean(guest.is_cross_dept)
                     const statusMeta = getGuestStatusMeta(guest.status_trans, isCrossDept)
@@ -716,7 +828,7 @@ function FlowTable({
                     )
                   })}
 
-                  {/* 10. Total & +N lagi */}
+                  {/* 10. Total POS + Sub-badge Booking + +N lagi */}
                   <TableCell className="py-1.5 px-1.5 text-center align-middle">
                     <div className="flex flex-col items-center gap-0.5">
                       <span
@@ -728,6 +840,14 @@ function FlowTable({
                       >
                         {row.total_guests}
                       </span>
+                      {rowBookingCount > 0 && (
+                        <span
+                          className="rounded border border-violet-300 bg-violet-100/90 px-1 py-0 text-[9px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-950/70 dark:text-violet-200 whitespace-nowrap"
+                          title="Jumlah booking aktif ter-assign pada terapis ini"
+                        >
+                          +{rowBookingCount} book
+                        </span>
+                      )}
                       {(row.cross_dept_guests ?? 0) > 0 && (
                         <span
                           className="text-[9px] font-mono text-zen-charcoal/65 whitespace-nowrap"
@@ -772,6 +892,7 @@ export function TherapistFlowPage() {
   const [selectedOutlet, setSelectedOutlet] = useState<string>('101')
   const [todayWib, setTodayWib] = useState<string>(() => getWIBDateParts().dateStr)
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState<boolean>(true)
+  const [showBookings, setShowBookings] = useState<boolean>(true)
   const [countdown, setCountdown] = useState<number>(AUTO_REFRESH_INTERVAL_SEC)
   const [lastUpdatedWib, setLastUpdatedWib] = useState<string>(() => getWIBLiveClockString())
 
@@ -779,6 +900,13 @@ export function TherapistFlowPage() {
     row: TherapistFlowRow
     sectionLabel: string
   } | null>(null)
+
+  const [selectedBooking, setSelectedBooking] = useState<TherapistFlowBooking | null>(null)
+  const [assignDraft, setAssignDraft] = useState<{
+    kodekaryawan: string | null
+    idkaryawan: string | null
+    namakaryawan: string | null
+  }>({ kodekaryawan: null, idkaryawan: null, namakaryawan: null })
 
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false)
   const [settingsScope, setSettingsScope] = useState<string>('101')
@@ -903,6 +1031,31 @@ export function TherapistFlowPage() {
     },
   })
 
+  const canManageBooking = roleId === 19 && Boolean(flowData?.can_manage_booking)
+
+  const handleOpenBookingModal = (booking: TherapistFlowBooking) => {
+    setSelectedBooking(booking)
+    setAssignDraft({
+      kodekaryawan: booking.therapist_kodekaryawan,
+      idkaryawan: booking.therapist_idkaryawan,
+      namakaryawan: booking.therapist_name,
+    })
+  }
+
+  const assignBookingMutation = useMutation({
+    mutationFn: (args: { guestId: string; therapistKodekaryawan: string | null }) =>
+      posBookingService.assignGuestTherapist(args.guestId, args.therapistKodekaryawan),
+    onSuccess: () => {
+      toast.success('Penugasan terapis booking berhasil diperbarui.')
+      setSelectedBooking(null)
+      void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+      void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Gagal memperbarui terapis booking.')
+    },
+  })
+
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault()
     const targetScope = !canManageGlobal ? effectiveOutlet || '' : settingsScope
@@ -978,11 +1131,16 @@ export function TherapistFlowPage() {
     }
   }, [isTodayTab, autoRefreshEnabled, effectiveOutlet, todayWib])
 
-  const renderNestedFlowCard = (dateStr: string) => {
+  const renderNestedFlowCard = (dateStr: string, isTodayView: boolean) => {
     const master = flowData?.master
     const summary = flowData?.summary
     const bmRows = flowData?.bm_rows || []
     const rfRows = flowData?.rf_rows || []
+    const includeBookings = isTodayView && showBookings
+    const allUnassigned = includeBookings ? flowData?.unassigned_bookings || [] : []
+    const unassignedForDept = allUnassigned.filter((b) => b.service_type === activeDeptTab)
+    const bmBookingsCount = includeBookings ? summary?.bm_bookings ?? 0 : 0
+    const rfBookingsCount = includeBookings ? summary?.rf_bookings ?? 0 : 0
 
     return (
       <div className="space-y-2.5">
@@ -1035,6 +1193,11 @@ export function TherapistFlowPage() {
                 <span className="rounded-full bg-zen-matcha/15 px-1.5 py-0.2 font-mono text-[10px] font-bold text-zen-moss dark:text-zen-matcha">
                   {summary?.bm_guests ?? 0} Tamu
                 </span>
+                {bmBookingsCount > 0 && (
+                  <span className="rounded-full border border-violet-300 bg-violet-100 px-1.5 py-0.2 font-mono text-[10px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-950/70 dark:text-violet-200">
+                    +{bmBookingsCount} Book
+                  </span>
+                )}
               </button>
 
               <button
@@ -1054,6 +1217,11 @@ export function TherapistFlowPage() {
                 <span className="rounded-full bg-zen-matcha/15 px-1.5 py-0.2 font-mono text-[10px] font-bold text-zen-moss dark:text-zen-matcha">
                   {summary?.rf_guests ?? 0} Tamu
                 </span>
+                {rfBookingsCount > 0 && (
+                  <span className="rounded-full border border-violet-300 bg-violet-100 px-1.5 py-0.2 font-mono text-[10px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-950/70 dark:text-violet-200">
+                    +{rfBookingsCount} Book
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1107,6 +1275,51 @@ export function TherapistFlowPage() {
             </div>
           </div>
 
+          {/* Strip Booking Belum Assign Terapis (Khusus Tab Hari Ini) */}
+          {includeBookings && unassignedForDept.length > 0 && (
+            <div className="border-b border-violet-200 dark:border-violet-800/70 bg-violet-50/70 dark:bg-violet-950/30 px-3 py-2 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-bold text-violet-900 dark:text-violet-200">
+                  <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+                  Booking {activeDeptTab} Belum Assign Terapis ({unassignedForDept.length} tamu)
+                </span>
+                <span className="text-[10.5px] text-violet-800/80 dark:text-violet-300/80">
+                  {canManageBooking
+                    ? 'Klik tamu untuk menugaskan terapis'
+                    : 'Klik tamu untuk melihat rincian (Mode Baca-Saja)'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {unassignedForDept.map((bk) => (
+                  <button
+                    key={bk.guest_id}
+                    type="button"
+                    onClick={() => handleOpenBookingModal(bk)}
+                    title={buildBookingCardTooltip(bk)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-violet-400 bg-white/95 hover:bg-violet-100/80 dark:border-violet-600 dark:bg-zen-paper/90 dark:hover:bg-violet-950/60 px-2.5 py-1 text-[11px] transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono font-extrabold text-violet-900 dark:text-violet-200">
+                      {bk.booking_time}
+                    </span>
+                    <span className="font-semibold text-zen-charcoal">
+                      {bk.guest_name}
+                      {bk.guest_gender ? ` (${bk.guest_gender})` : ''}
+                    </span>
+                    <span className="font-mono text-[10px] text-zen-charcoal/60">
+                      • {(bk.booking_number || '').split('.').slice(-1)[0]}
+                    </span>
+                    {bk.is_unlisted_therapist && (
+                      <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                        Di luar flow
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Tabel Aktif Sesuai Sub-Tab */}
           {activeDeptTab === 'BM' ? (
             <FlowTable
@@ -1115,7 +1328,9 @@ export function TherapistFlowPage() {
               rows={bmRows}
               kodeOutlet={flowData?.kode_outlet || effectiveOutlet || ''}
               isLoading={isFlowLoading && !flowData}
+              includeBookings={includeBookings}
               onSelectTherapist={(row, sectionLabel) => setModalState({ row, sectionLabel })}
+              onSelectBooking={handleOpenBookingModal}
             />
           ) : (
             <FlowTable
@@ -1124,7 +1339,9 @@ export function TherapistFlowPage() {
               rows={rfRows}
               kodeOutlet={flowData?.kode_outlet || effectiveOutlet || ''}
               isLoading={isFlowLoading && !flowData}
+              includeBookings={includeBookings}
               onSelectTherapist={(row, sectionLabel) => setModalState({ row, sectionLabel })}
+              onSelectBooking={handleOpenBookingModal}
             />
           )}
         </Card>
@@ -1177,6 +1394,22 @@ export function TherapistFlowPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isTodayTab && (
+              <div
+                className="flex items-center gap-2 rounded-lg border border-violet-300/80 dark:border-violet-700/80 bg-violet-50/70 dark:bg-violet-950/35 px-2.5 py-1 text-[11px]"
+                title="Tampilkan atau sembunyikan jadwal booking aktif pada Tab Hari Ini"
+              >
+                <CalendarCheck className="h-3.5 w-3.5 text-violet-700 dark:text-violet-300 shrink-0" />
+                <span className="font-medium text-zen-charcoal">Booking</span>
+                <Switch
+                  checked={showBookings}
+                  onCheckedChange={setShowBookings}
+                  aria-label="Tampilkan jadwal booking pada Therapist Flow hari ini"
+                  className="scale-90"
+                />
+              </div>
+            )}
+
             {isTodayTab && (
               <div className="flex items-center gap-2 rounded-lg border border-zen-border bg-zen-linen/60 dark:bg-zen-stone/70 px-2.5 py-1 text-[11px]">
                 <Timer className="h-3.5 w-3.5 text-zen-moss shrink-0" />
@@ -1286,24 +1519,27 @@ export function TherapistFlowPage() {
           </TabsList>
 
           <TabsContent value="today_guest" className="mt-2.5">
-            {renderNestedFlowCard(todayWib)}
+            {renderNestedFlowCard(todayWib, true)}
           </TabsContent>
 
           <TabsContent value="today_hour" className="mt-2.5">
             <HourlyFlowTimeline
               bmRows={flowData?.bm_rows || []}
               rfRows={flowData?.rf_rows || []}
+              unassignedBookings={flowData?.unassigned_bookings || []}
+              showBookings={showBookings}
               master={flowData?.master}
               settings={flowData?.settings}
               kodeOutlet={flowData?.kode_outlet || effectiveOutlet || ''}
               dateStr={todayWib}
               isLoading={isFlowLoading && !flowData}
               onSelectTherapist={(row, sectionLabel) => setModalState({ row, sectionLabel })}
+              onSelectBooking={handleOpenBookingModal}
             />
           </TabsContent>
 
           <TabsContent value="yesterday_flow" className="mt-2.5">
-            {renderNestedFlowCard(yesterdayWib)}
+            {renderNestedFlowCard(yesterdayWib, false)}
           </TabsContent>
         </Tabs>
       </div>
@@ -1360,11 +1596,77 @@ export function TherapistFlowPage() {
                 </div>
                 <div>
                   <span className="block text-[11px] text-zen-charcoal/60">Total Tamu</span>
-                  <span className="font-mono text-sm font-bold text-zen-charcoal">
-                    {modalState.row.total_guests} Tamu
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-sm font-bold text-zen-charcoal">
+                      {modalState.row.total_guests} Tamu
+                    </span>
+                    {isTodayTab && showBookings && (modalState.row.total_bookings ?? 0) > 0 && (
+                      <span className="rounded border border-violet-300 bg-violet-100/90 px-1.5 py-0 text-[10px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-950/70 dark:text-violet-200">
+                        +{modalState.row.total_bookings} book
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {isTodayTab &&
+                showBookings &&
+                (modalState.row.bookings?.length ?? 0) > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-900 dark:text-violet-200">
+                        <CalendarCheck className="h-4 w-4" />
+                        Jadwal Booking Ter-assign ({modalState.row.bookings?.length})
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {(modalState.row.bookings || []).map((bk) => (
+                        <div
+                          key={bk.guest_id}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-dashed border-violet-400 bg-violet-50/75 dark:border-violet-700 dark:bg-violet-950/35 p-3"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded border border-violet-300 bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900 dark:border-violet-700 dark:bg-violet-900/70 dark:text-violet-100">
+                                BOOKING • {bk.service_type}
+                              </span>
+                              <span className="font-mono text-xs font-extrabold text-violet-900 dark:text-violet-200">
+                                {bk.booking_time}–{bk.estimated_end_time} (Est. 60m)
+                              </span>
+                              <span className="font-mono text-[10px] text-zen-charcoal/65">
+                                {bk.booking_number}
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-zen-charcoal">
+                              {bk.guest_name}
+                              {bk.guest_gender ? ` (${bk.guest_gender})` : ''}
+                            </div>
+                            {(bk.guest_notes || bk.booking_notes) && (
+                              <div className="text-[11px] text-zen-charcoal/70">
+                                Catatan: {bk.guest_notes || bk.booking_notes}
+                              </div>
+                            )}
+                          </div>
+
+                          {canManageBooking && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setModalState(null)
+                                handleOpenBookingModal(bk)
+                              }}
+                              className="h-7 px-2.5 text-[11px] shrink-0"
+                            >
+                              Ganti / Kosongkan Terapis
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               {modalState.row.guests.length === 0 ? (
                 <div className="rounded-xl border border-zen-border p-6 text-center text-zen-charcoal/65">
@@ -1473,6 +1775,109 @@ export function TherapistFlowPage() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Rincian & Assign Cepat Booking (Tulis Eksklusif Role 19) */}
+      <Dialog
+        open={Boolean(selectedBooking)}
+        onOpenChange={(open) => {
+          if (!open && !assignBookingMutation.isPending) setSelectedBooking(null)
+        }}
+      >
+        <DialogContent className="max-w-md bg-zen-paper text-zen-charcoal border-zen-border">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-lg flex items-center gap-2">
+              <CalendarCheck className="h-5 w-5 text-violet-700 dark:text-violet-300" />
+              {canManageBooking ? 'Assign Terapis Booking' : 'Rincian Jadwal Booking'}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedBooking
+                ? `${selectedBooking.booking_number} • Jam ${selectedBooking.booking_time}–${selectedBooking.estimated_end_time} (Est. 60 mnt)`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedBooking && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-zen-border bg-zen-linen/70 dark:bg-zen-stone p-3 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-sm text-zen-charcoal">
+                    {selectedBooking.guest_name}
+                    {selectedBooking.guest_gender ? ` (${selectedBooking.guest_gender})` : ''}
+                  </span>
+                  <Badge className="bg-violet-100 text-violet-900 border-violet-300 dark:bg-violet-900/60 dark:text-violet-100">
+                    {selectedBooking.service_type} (
+                    {selectedBooking.service_type === 'RF' ? 'TR' : 'TB'})
+                  </Badge>
+                </div>
+                {selectedBooking.contact_name && (
+                  <p className="text-zen-charcoal/75">
+                    Pemesan: <strong>{selectedBooking.contact_name}</strong>
+                    {selectedBooking.guest_phone_wa ? ` • WA: ${selectedBooking.guest_phone_wa}` : ''}
+                  </p>
+                )}
+                {(selectedBooking.guest_notes || selectedBooking.booking_notes) && (
+                  <p className="text-zen-charcoal/75">
+                    Catatan: {selectedBooking.guest_notes || selectedBooking.booking_notes}
+                  </p>
+                )}
+                {!canManageBooking && (
+                  <p className="pt-1 text-[11px] font-medium text-zen-charcoal/65 flex items-center gap-1">
+                    <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                    Terapis:{' '}
+                    {selectedBooking.therapist_name
+                      ? `${selectedBooking.therapist_name} (${selectedBooking.therapist_idkaryawan || '-'})`
+                      : 'Belum di-assign (Assign Nanti)'}
+                  </p>
+                )}
+              </div>
+
+              {canManageBooking ? (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-zen-charcoal">
+                    Pilih / Ganti Terapis ({selectedBooking.service_type === 'RF' ? 'TR' : 'TB'})
+                  </span>
+                  <TherapistFastSearch
+                    kodeOutlet={flowData?.kode_outlet || effectiveOutlet || ''}
+                    serviceType={selectedBooking.service_type}
+                    value={assignDraft}
+                    onChange={setAssignDraft}
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Mode Baca-Saja: Hanya Resepsionis Cabang (Role 19) yang dapat mengubah penugasan terapis.
+                </p>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedBooking(null)}
+              disabled={assignBookingMutation.isPending}
+            >
+              Tutup
+            </Button>
+            {canManageBooking && selectedBooking && (
+              <Button
+                type="button"
+                disabled={assignBookingMutation.isPending}
+                onClick={() =>
+                  assignBookingMutation.mutate({
+                    guestId: selectedBooking.guest_id,
+                    therapistKodekaryawan: assignDraft.kodekaryawan,
+                  })
+                }
+                className="bg-zen-matcha hover:bg-zen-moss text-white"
+              >
+                {assignBookingMutation.isPending ? 'Menyimpan...' : 'Simpan Penugasan'}
+              </Button>
+            )}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

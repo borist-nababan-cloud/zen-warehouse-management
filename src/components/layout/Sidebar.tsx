@@ -70,7 +70,8 @@ import {
   FileWarning,
   Gift,
   ArrowUpDown,
-  TicketPlus
+  TicketPlus,
+  CalendarCheck
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ROLE_LABELS, type RoleId } from '@/types/database'
@@ -171,6 +172,13 @@ const navItems: NavItem[] = [
         title: 'Therapist Flow',
         path: '/pos/therapist-flow',
         icon: ArrowUpDown,
+        roleIds: [5, 6, 8, 11, 13, 14, 15, 16, 19, 20],
+        strictRoles: true,
+      },
+      {
+        title: 'Booking',
+        path: '/pos/booking',
+        icon: CalendarCheck,
         roleIds: [5, 6, 8, 11, 13, 14, 15, 16, 19, 20],
         strictRoles: true,
       },

@@ -1,0 +1,893 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { addDays, format, parseISO } from 'date-fns'
+import { id as idLocale } from 'date-fns/locale'
+import {
+  AlertCircle,
+  CalendarCheck,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  Eye,
+  Lock,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Store,
+  UserCheck,
+  Users,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { DashboardLayout } from '@/components/layout/Sidebar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { useAuthUser } from '@/hooks/useAuth'
+import { getWIBDateParts } from '@/lib/dateUtils'
+import {
+  posBookingService,
+  type PosBookingGuest,
+  type PosBookingRecord,
+  type PosBookingStatus,
+} from '@/services/posBookingService'
+import type { MasterOutlet } from '@/types/database'
+import { BookingFormDialog } from './BookingFormDialog'
+import { TherapistFastSearch } from './TherapistFastSearch'
+
+const MULTI_OUTLET_ROLES = [5, 8, 13, 16, 20]
+const LOCKED_OUTLET_ROLES = [6, 11, 14, 15, 19]
+
+const STATUS_LABELS: Record<PosBookingStatus, string> = {
+  PENDING_APPROVAL: 'Menunggu Persetujuan',
+  CONFIRMED: 'Terkonfirmasi',
+  CHECKED_IN: 'Sudah Datang',
+  COMPLETED: 'Selesai',
+  CANCELLED: 'Dibatalkan',
+  NO_SHOW: 'Tidak Hadir',
+}
+
+const STATUS_BADGE_CLASSES: Record<PosBookingStatus, string> = {
+  PENDING_APPROVAL:
+    'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-900/40 dark:text-amber-200 dark:border-amber-700',
+  CONFIRMED:
+    'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200 dark:border-emerald-700',
+  CHECKED_IN:
+    'bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-900/40 dark:text-sky-200 dark:border-sky-700',
+  COMPLETED:
+    'bg-stone-200 text-stone-800 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600',
+  CANCELLED:
+    'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-900/40 dark:text-rose-200 dark:border-rose-700',
+  NO_SHOW:
+    'bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-900/40 dark:text-orange-200 dark:border-orange-700',
+}
+
+function formatTanggalIndo(dateStr: string): string {
+  try {
+    return format(parseISO(dateStr), 'EEEE, dd MMM yyyy', { locale: idLocale })
+  } catch {
+    return dateStr
+  }
+}
+
+export function BookingPage() {
+  const { user } = useAuthUser()
+  const queryClient = useQueryClient()
+  const userRole = Number(user?.user_role || 0)
+  const isOutletLocked = LOCKED_OUTLET_ROLES.includes(userRole)
+  const isMultiOutletSelector = MULTI_OUTLET_ROLES.includes(userRole)
+  const canManageBooking = userRole === 19
+
+  const [todayWib, setTodayWib] = useState<string>(() => getWIBDateParts().dateStr)
+  const tomorrowWib = useMemo(() => format(addDays(parseISO(todayWib), 1), 'yyyy-MM-dd'), [todayWib])
+
+  const [selectedOutlet, setSelectedOutlet] = useState<string>(() => {
+    if (user?.kode_outlet) return user.kode_outlet
+    return '101'
+  })
+  const [selectedDate, setSelectedDate] = useState<string>(todayWib)
+  const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [searchInput, setSearchInput] = useState<string>('')
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('')
+
+  // Form Tambah / Ubah Booking
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingBooking, setEditingBooking] = useState<PosBookingRecord | null>(null)
+
+  // Modal Assign Cepat Terapis
+  const [assignGuestTarget, setAssignGuestTarget] = useState<{
+    bookingNumber: string
+    guest: PosBookingGuest
+  } | null>(null)
+  const [assignTherapistDraft, setAssignTherapistDraft] = useState<{
+    kodekaryawan: string | null
+    idkaryawan: string | null
+    namakaryawan: string | null
+  }>({ kodekaryawan: null, idkaryawan: null, namakaryawan: null })
+
+  // Modal Konfirmasi Pembatalan / Tidak Hadir
+  const [confirmAction, setConfirmAction] = useState<{
+    booking: PosBookingRecord
+    nextStatus: 'CANCELLED' | 'NO_SHOW'
+  } | null>(null)
+
+  useEffect(() => {
+    if (isOutletLocked && user?.kode_outlet) {
+      setSelectedOutlet(user.kode_outlet)
+    }
+  }, [isOutletLocked, user?.kode_outlet])
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden) return
+      const currentWibDate = getWIBDateParts().dateStr
+      if (currentWibDate !== todayWib) {
+        setTodayWib(currentWibDate)
+        setSelectedDate((prev) => (prev === todayWib ? currentWibDate : prev))
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [todayWib])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  const outletsQuery = useQuery<MasterOutlet[]>({
+    queryKey: ['pos-booking-active-outlets'],
+    queryFn: () => posBookingService.getActiveOutlets(),
+    enabled: isMultiOutletSelector,
+    staleTime: 5 * 60 * 1000,
+  })
+
+  useEffect(() => {
+    if (!isMultiOutletSelector || !outletsQuery.data || outletsQuery.data.length === 0) return
+    const exists = outletsQuery.data.some((o) => o.kode_outlet === selectedOutlet)
+    if (!exists) {
+      const def = outletsQuery.data.find((o) => o.kode_outlet === '101') || outletsQuery.data[0]
+      setSelectedOutlet(def.kode_outlet)
+    }
+  }, [isMultiOutletSelector, outletsQuery.data, selectedOutlet])
+
+  const effectiveOutlet: string | null = isOutletLocked ? user?.kode_outlet || null : selectedOutlet
+
+  const bookingsQuery = useQuery({
+    queryKey: ['pos-bookings', userRole, effectiveOutlet, selectedDate, statusFilter, debouncedSearch],
+    queryFn: () =>
+      posBookingService.getBookings({
+        kodeOutlet: effectiveOutlet,
+        bookingDate: selectedDate,
+        status: statusFilter,
+        search: debouncedSearch,
+      }),
+    enabled: Boolean(user && effectiveOutlet && selectedDate),
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
+  })
+
+  const assignMutation = useMutation({
+    mutationFn: (args: { guestId: string; therapistKodekaryawan: string | null }) =>
+      posBookingService.assignGuestTherapist(args.guestId, args.therapistKodekaryawan),
+    onSuccess: () => {
+      toast.success('Penugasan terapis tamu berhasil diperbarui.')
+      setAssignGuestTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+      void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui terapis tamu.')
+    },
+  })
+
+  const statusMutation = useMutation({
+    mutationFn: (args: { bookingId: string; status: PosBookingStatus }) =>
+      posBookingService.updateBookingStatus(args.bookingId, args.status),
+    onSuccess: (res) => {
+      toast.success(`Status booking diperbarui menjadi ${STATUS_LABELS[res.status] || res.status}.`)
+      setConfirmAction(null)
+      void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+      void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui status booking.')
+    },
+  })
+
+  const data = bookingsQuery.data
+  const summary = data?.summary
+  const bookings = data?.bookings || []
+  const serverCanManage =
+    canManageBooking &&
+    Boolean(effectiveOutlet) &&
+    (data ? Boolean(data.can_manage_booking) : !bookingsQuery.isError)
+
+  const handleRefresh = () => {
+    const currentWibDate = getWIBDateParts().dateStr
+    if (currentWibDate !== todayWib) {
+      setTodayWib(currentWibDate)
+      if (selectedDate === todayWib) {
+        setSelectedDate(currentWibDate)
+      }
+    }
+    void bookingsQuery.refetch()
+  }
+
+  const handleOpenCreate = () => {
+    setEditingBooking(null)
+    setFormOpen(true)
+  }
+
+  const handleOpenEdit = (booking: PosBookingRecord) => {
+    setEditingBooking(booking)
+    setFormOpen(true)
+  }
+
+  const handleOpenAssignTherapist = (booking: PosBookingRecord, guest: PosBookingGuest) => {
+    setAssignGuestTarget({ bookingNumber: booking.booking_number, guest })
+    setAssignTherapistDraft({
+      kodekaryawan: guest.therapist_kodekaryawan,
+      idkaryawan: guest.therapist_idkaryawan,
+      namakaryawan: guest.therapist_name,
+    })
+  }
+
+  const handleStatusAction = (booking: PosBookingRecord, nextStatus: PosBookingStatus) => {
+    if (nextStatus === 'CANCELLED' || nextStatus === 'NO_SHOW') {
+      setConfirmAction({ booking, nextStatus })
+      return
+    }
+    statusMutation.mutate({ bookingId: booking.id, status: nextStatus })
+  }
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-5">
+        {/* Header Halaman */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <CalendarCheck className="h-6 w-6 text-zen-moss" />
+              <h1 className="text-2xl font-serif font-bold text-zen-charcoal">
+                Daftar Booking Tamu
+              </h1>
+              {!canManageBooking && (
+                <Badge className="bg-stone-200 text-stone-800 border-stone-300 dark:bg-stone-800 dark:text-stone-200">
+                  <Eye className="h-3 w-3 mr-1" />
+                  Mode Baca-Saja
+                </Badge>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Manajemen reservasi multi-tamu cabang • {formatTanggalIndo(selectedDate)}
+              {data?.name_outlet ? ` • [${data.kode_outlet}] ${data.name_outlet}` : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={bookingsQuery.isFetching || !effectiveOutlet}
+              className="h-9"
+            >
+              <RefreshCw
+                className={`h-4 w-4 mr-1.5 ${bookingsQuery.isFetching ? 'animate-spin' : ''}`}
+              />
+              Segarkan
+            </Button>
+
+            {serverCanManage && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleOpenCreate}
+                className="h-9 bg-zen-matcha hover:bg-zen-moss text-white"
+              >
+                <Plus className="h-4 w-4 mr-1.5" />
+                Tambah Booking
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {isOutletLocked && !effectiveOutlet && (
+          <Card className="border-amber-300 bg-amber-50/80 dark:bg-amber-950/30">
+            <CardContent className="py-3 px-4 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>
+                Kode outlet belum terdaftar pada profil akun Anda. Silakan hubungi Administrator untuk menetapkan outlet tugas.
+              </span>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Filter Bar */}
+        <Card className="border-zen-border bg-card">
+          <CardContent className="p-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              {/* Pemilih Outlet */}
+              <div className="md:col-span-3">
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Cabang Outlet
+                </label>
+                {isOutletLocked ? (
+                  <div className="h-9 px-3 rounded-md border border-zen-border bg-muted/50 flex items-center justify-between text-xs font-medium">
+                    <span className="truncate flex items-center gap-1.5">
+                      <Store className="h-3.5 w-3.5 text-zen-moss shrink-0" />
+                      [{effectiveOutlet || '-'}] {data?.name_outlet || 'Cabang Anda'}
+                    </span>
+                    <Lock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  </div>
+                ) : (
+                  <Select value={effectiveOutlet || ''} onValueChange={setSelectedOutlet}>
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Pilih outlet..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(outletsQuery.data || []).map((o) => (
+                        <SelectItem key={o.kode_outlet} value={o.kode_outlet} className="text-xs">
+                          [{o.kode_outlet}] {o.name_outlet}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              {/* Tanggal Booking + Tombol Cepat */}
+              <div className="md:col-span-4">
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Tanggal Booking
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value || todayWib)}
+                    className="h-9 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant={selectedDate === todayWib ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setSelectedDate(todayWib)}
+                    className={`h-9 text-xs shrink-0 ${
+                      selectedDate === todayWib ? 'bg-zen-matcha hover:bg-zen-moss text-white' : ''
+                    }`}
+                  >
+                    Hari Ini
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={selectedDate === tomorrowWib ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setSelectedDate(tomorrowWib)}
+                    className={`h-9 text-xs shrink-0 ${
+                      selectedDate === tomorrowWib
+                        ? 'bg-zen-matcha hover:bg-zen-moss text-white'
+                        : ''
+                    }`}
+                  >
+                    Besok
+                  </Button>
+                </div>
+              </div>
+
+              {/* Filter Status */}
+              <div className="md:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Status
+                </label>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL" className="text-xs">
+                      Semua Status
+                    </SelectItem>
+                    <SelectItem value="CONFIRMED" className="text-xs">
+                      Terkonfirmasi
+                    </SelectItem>
+                    <SelectItem value="PENDING_APPROVAL" className="text-xs">
+                      Menunggu Persetujuan
+                    </SelectItem>
+                    <SelectItem value="CHECKED_IN" className="text-xs">
+                      Sudah Datang
+                    </SelectItem>
+                    <SelectItem value="COMPLETED" className="text-xs">
+                      Selesai
+                    </SelectItem>
+                    <SelectItem value="CANCELLED" className="text-xs">
+                      Dibatalkan
+                    </SelectItem>
+                    <SelectItem value="NO_SHOW" className="text-xs">
+                      Tidak Hadir
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Pencarian */}
+              <div className="md:col-span-3">
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Cari Booking / Tamu / WA / Terapis
+                </label>
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Input
+                    type="text"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder="No. booking, nama, WA..."
+                    className="h-9 pl-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Kartu Ringkasan */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <Card className="border-zen-border bg-card">
+            <CardContent className="p-3.5">
+              <p className="text-xs text-muted-foreground">Total Booking</p>
+              <p className="text-2xl font-bold text-zen-charcoal mt-0.5">
+                {summary?.total_bookings ?? 0}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-zen-border bg-card">
+            <CardContent className="p-3.5">
+              <p className="text-xs text-muted-foreground">Total Tamu</p>
+              <p className="text-2xl font-bold text-zen-moss mt-0.5">
+                {summary?.total_guests ?? 0}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-zen-border bg-card">
+            <CardContent className="p-3.5">
+              <p className="text-xs text-muted-foreground">Tamu RF (Refleksi)</p>
+              <p className="text-2xl font-bold text-sky-600 dark:text-sky-400 mt-0.5">
+                {summary?.rf_guests ?? 0}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-zen-border bg-card">
+            <CardContent className="p-3.5">
+              <p className="text-xs text-muted-foreground">Tamu BM (Body)</p>
+              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                {summary?.bm_guests ?? 0}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-zen-border bg-card col-span-2 sm:col-span-1">
+            <CardContent className="p-3.5">
+              <p className="text-xs text-muted-foreground">Belum Assign Terapis</p>
+              <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                {summary?.unassigned_guests ?? 0}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Daftar Booking */}
+        {bookingsQuery.isLoading ? (
+          <Card className="border-zen-border">
+            <CardContent className="p-10 text-center text-sm text-muted-foreground">
+              Memuat daftar booking...
+            </CardContent>
+          </Card>
+        ) : bookingsQuery.isError ? (
+          <Card className="border-red-300 bg-red-50/50 dark:bg-red-950/20">
+            <CardContent className="p-6 flex items-center gap-3 text-sm text-red-700 dark:text-red-300">
+              <AlertCircle className="h-5 w-5 shrink-0" />
+              <span>
+                {bookingsQuery.error instanceof Error
+                  ? bookingsQuery.error.message
+                  : 'Terjadi kesalahan saat memuat booking.'}
+              </span>
+            </CardContent>
+          </Card>
+        ) : bookings.length === 0 ? (
+          <Card className="border-zen-border">
+            <CardContent className="p-10 text-center space-y-2">
+              <CalendarCheck className="h-10 w-10 text-muted-foreground/50 mx-auto" />
+              <p className="text-sm font-medium text-zen-charcoal">
+                Belum ada data booking pada tanggal {formatTanggalIndo(selectedDate)}.
+              </p>
+              {serverCanManage && (
+                <p className="text-xs text-muted-foreground">
+                  Klik tombol &quot;Tambah Booking&quot; untuk mencatat reservasi tamu.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {bookings.map((booking) => {
+              const isLockedStatus =
+                booking.status === 'COMPLETED' || booking.status === 'CANCELLED'
+              return (
+                <Card key={booking.id} className="border-zen-border bg-card overflow-hidden">
+                  <CardContent className="p-4 space-y-3">
+                    {/* Header Baris Booking */}
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-zen-border/60 pb-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-zen-charcoal text-zen-paper px-2.5 py-0.5 text-xs font-bold">
+                            <Clock className="h-3.5 w-3.5" />
+                            {booking.booking_time}
+                          </span>
+                          <span className="font-mono text-xs font-semibold text-zen-moss">
+                            {booking.booking_number}
+                          </span>
+                          <Badge className={`text-[11px] ${STATUS_BADGE_CLASSES[booking.status]}`}>
+                            {STATUS_LABELS[booking.status] || booking.status}
+                          </Badge>
+                          <Badge variant="outline" className="text-[11px]">
+                            <Users className="h-3 w-3 mr-1" />
+                            {booking.guests.length} Tamu
+                          </Badge>
+                          {booking.contact_member_code && (
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200 text-[11px]">
+                              <CheckCircle2 className="h-3 w-3 mr-1" />
+                              Member {booking.contact_member_code}
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          <span>
+                            Pemesan:{' '}
+                            <strong className="text-foreground">{booking.contact_name}</strong>
+                          </span>
+                          {booking.contact_phone_wa && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="h-3 w-3" />
+                              {booking.contact_phone_wa}
+                            </span>
+                          )}
+                          {booking.created_by_name && (
+                            <span>Dicatat oleh: {booking.created_by_name}</span>
+                          )}
+                        </div>
+
+                        {booking.notes && (
+                          <p className="text-xs text-zen-charcoal/80 bg-muted/50 rounded px-2.5 py-1 inline-block">
+                            Catatan: {booking.notes}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Aksi Resepsionis (Role 19 ONLY) */}
+                      {serverCanManage && (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {!isLockedStatus && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOpenEdit(booking)}
+                              className="h-8 text-xs"
+                            >
+                              <Edit3 className="h-3.5 w-3.5 mr-1" />
+                              Ubah
+                            </Button>
+                          )}
+                          {booking.status === 'PENDING_APPROVAL' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleStatusAction(booking, 'CONFIRMED')}
+                              disabled={statusMutation.isPending}
+                              className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              Konfirmasi
+                            </Button>
+                          )}
+                          {(booking.status === 'PENDING_APPROVAL' ||
+                            booking.status === 'CONFIRMED') && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleStatusAction(booking, 'CHECKED_IN')}
+                              disabled={statusMutation.isPending}
+                              className="h-8 text-xs bg-sky-600 hover:bg-sky-700 text-white"
+                            >
+                              Tamu Datang
+                            </Button>
+                          )}
+                          {booking.status === 'CHECKED_IN' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleStatusAction(booking, 'COMPLETED')}
+                              disabled={statusMutation.isPending}
+                              className="h-8 text-xs bg-zen-matcha hover:bg-zen-moss text-white"
+                            >
+                              Selesai
+                            </Button>
+                          )}
+                          {booking.status === 'CONFIRMED' && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleStatusAction(booking, 'NO_SHOW')}
+                              disabled={statusMutation.isPending}
+                              className="h-8 text-xs text-orange-700 border-orange-300"
+                            >
+                              Tidak Hadir
+                            </Button>
+                          )}
+                          {!isLockedStatus && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleStatusAction(booking, 'CANCELLED')}
+                              disabled={statusMutation.isPending}
+                              className="h-8 text-xs text-red-600 border-red-300 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            >
+                              Batalkan
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tabel Daftar Multi-Tamu */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-zen-border/50 text-left text-muted-foreground">
+                            <th className="py-1.5 pr-3 font-medium w-8">#</th>
+                            <th className="py-1.5 pr-3 font-medium">Nama Tamu</th>
+                            <th className="py-1.5 pr-3 font-medium">Gender</th>
+                            <th className="py-1.5 pr-3 font-medium">No. WhatsApp</th>
+                            <th className="py-1.5 pr-3 font-medium">Layanan</th>
+                            <th className="py-1.5 pr-3 font-medium">Terapis</th>
+                            <th className="py-1.5 pr-3 font-medium">Catatan</th>
+                            {serverCanManage && !isLockedStatus && (
+                              <th className="py-1.5 text-right font-medium">Aksi</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zen-border/40">
+                          {booking.guests.map((guest) => (
+                            <tr key={guest.id}>
+                              <td className="py-2 pr-3 font-semibold text-muted-foreground">
+                                {guest.guest_order}
+                              </td>
+                              <td className="py-2 pr-3 font-medium text-foreground">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{guest.guest_name}</span>
+                                  {guest.member_code && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] border-emerald-400 text-emerald-700 dark:text-emerald-300"
+                                    >
+                                      {guest.member_code}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2 pr-3">
+                                {guest.guest_gender === 'L'
+                                  ? 'Pria (L)'
+                                  : guest.guest_gender === 'P'
+                                    ? 'Wanita (P)'
+                                    : '-'}
+                              </td>
+                              <td className="py-2 pr-3 font-mono text-[11px]">
+                                {guest.guest_phone_wa || '-'}
+                              </td>
+                              <td className="py-2 pr-3">
+                                <Badge
+                                  className={
+                                    guest.service_type === 'RF'
+                                      ? 'bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-900/40 dark:text-sky-200'
+                                      : 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200'
+                                  }
+                                >
+                                  {guest.service_type} ({guest.service_type === 'RF' ? 'TR' : 'TB'})
+                                </Badge>
+                              </td>
+                              <td className="py-2 pr-3">
+                                {guest.therapist_kodekaryawan ? (
+                                  <span className="inline-flex items-center gap-1 font-medium text-zen-moss">
+                                    <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                                    {guest.therapist_name} ({guest.therapist_idkaryawan || '-'})
+                                  </span>
+                                ) : (
+                                  <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/40 dark:text-amber-200 text-[10px]">
+                                    Assign Nanti
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="py-2 pr-3 text-muted-foreground">
+                                {guest.guest_notes || '-'}
+                              </td>
+                              {serverCanManage && !isLockedStatus && (
+                                <td className="py-2 text-right">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenAssignTherapist(booking, guest)}
+                                    className="h-7 px-2 text-[11px]"
+                                  >
+                                    {guest.therapist_kodekaryawan
+                                      ? 'Ganti Terapis'
+                                      : 'Assign Terapis'}
+                                  </Button>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Modal Tambah / Ubah Booking (khusus Role 19) */}
+      {serverCanManage && effectiveOutlet && (
+        <BookingFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          kodeOutlet={effectiveOutlet}
+          nameOutlet={data?.name_outlet || effectiveOutlet}
+          defaultDate={selectedDate}
+          editingBooking={editingBooking}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+            void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+          }}
+        />
+      )}
+
+      {/* Modal Assign Cepat Terapis (khusus Role 19) */}
+      <Dialog
+        open={Boolean(assignGuestTarget)}
+        onOpenChange={(v) => {
+          if (!v && !assignMutation.isPending) setAssignGuestTarget(null)
+        }}
+      >
+        <DialogContent className="max-w-md bg-zen-paper text-zen-charcoal border-zen-border">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-lg">Assign Terapis Tamu</DialogTitle>
+            <DialogDescription>
+              {assignGuestTarget
+                ? `${assignGuestTarget.bookingNumber} • ${assignGuestTarget.guest.guest_name} (${assignGuestTarget.guest.service_type})`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          {assignGuestTarget && (
+            <div className="space-y-3 py-1">
+              <TherapistFastSearch
+                kodeOutlet={effectiveOutlet || ''}
+                serviceType={assignGuestTarget.guest.service_type}
+                value={assignTherapistDraft}
+                onChange={setAssignTherapistDraft}
+              />
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAssignGuestTarget(null)}
+              disabled={assignMutation.isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              disabled={assignMutation.isPending || !assignGuestTarget}
+              onClick={() => {
+                if (!assignGuestTarget) return
+                assignMutation.mutate({
+                  guestId: assignGuestTarget.guest.id,
+                  therapistKodekaryawan: assignTherapistDraft.kodekaryawan,
+                })
+              }}
+              className="bg-zen-matcha hover:bg-zen-moss text-white"
+            >
+              {assignMutation.isPending ? 'Menyimpan...' : 'Simpan Penugasan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Konfirmasi Pembatalan / Tidak Hadir (khusus Role 19) */}
+      <Dialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(v) => {
+          if (!v && !statusMutation.isPending) setConfirmAction(null)
+        }}
+      >
+        <DialogContent className="max-w-md bg-zen-paper text-zen-charcoal border-zen-border">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-lg">
+              {confirmAction?.nextStatus === 'CANCELLED'
+                ? 'Konfirmasi Pembatalan Booking'
+                : 'Konfirmasi Tamu Tidak Hadir'}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmAction
+                ? confirmAction.nextStatus === 'CANCELLED'
+                  ? `Batalkan booking ${confirmAction.booking.booking_number} atas nama ${confirmAction.booking.contact_name}? Tindakan ini tidak dapat dikembalikan.`
+                  : `Tandai booking ${confirmAction.booking.booking_number} (${confirmAction.booking.contact_name}) sebagai Tidak Hadir (No Show)?`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmAction(null)}
+              disabled={statusMutation.isPending}
+            >
+              Kembali
+            </Button>
+            <Button
+              type="button"
+              disabled={statusMutation.isPending || !confirmAction}
+              onClick={() => {
+                if (!confirmAction) return
+                statusMutation.mutate({
+                  bookingId: confirmAction.booking.id,
+                  status: confirmAction.nextStatus,
+                })
+              }}
+              className={
+                confirmAction?.nextStatus === 'CANCELLED'
+                  ? 'bg-red-600 hover:bg-red-700 text-white'
+                  : 'bg-orange-600 hover:bg-orange-700 text-white'
+              }
+            >
+              {statusMutation.isPending
+                ? 'Memproses...'
+                : confirmAction?.nextStatus === 'CANCELLED'
+                  ? 'Ya, Batalkan Booking'
+                  : 'Ya, Tandai Tidak Hadir'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </DashboardLayout>
+  )
+}
+
+export default BookingPage
