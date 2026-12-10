@@ -154,7 +154,7 @@ export const FinancePromoAnalysis: React.FC<FinancePromoAnalysisProps> = ({
           <div className="mt-4 pt-3 border-t border-zen-stone/60 flex items-center justify-between text-[11px] bg-zen-paper/60 p-3 rounded-xl border border-zen-sand/30">
             <span className="text-zen-muted">Total Net Discount Margin:</span>
             <span className="font-bold text-zen-charcoal">
-              {totalSales > 0 ? `${((totalDiscounts / (totalSales + totalDiscounts)) * 100).toFixed(1)}%` : '0%'} of Gross Value
+              {totalSales > 0 ? `${((totalDiscounts / totalSales) * 100).toFixed(1)}%` : '0%'} of Gross Value
             </span>
           </div>
         </div>

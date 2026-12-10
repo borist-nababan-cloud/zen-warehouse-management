@@ -20,6 +20,9 @@ import {
 
 const DEFAULT_DAILY_TARGET = 5000000; // Rp 5.000.000 / hari jika belum diset di master_outlet_sales_targets
 
+const hasValidPaymentId = (id?: string | null): id is string =>
+  typeof id === 'string' && id.trim().length > 0;
+
 const createEmptyCategoryMix = (): CategoryMix => ({
   footAndBody: 0,
   additional: 0,
@@ -183,16 +186,18 @@ export function usePosPeriodicDashboardData(
             .lte('tanggal', endDate)
             .gte('subtotal', 0)
             .order('tanggal', { ascending: true })
+            .order('trans_id', { ascending: true })
         ),
 
         // 3. POS Trans Detail (Paginated)
         fetchAllPaginated<PosTransDetail>(
           supabase
             .from('ot_pos_trans_detail')
-            .select('trans_id, kode_outlet, tanggal, trans_type_id, produk_jasa_id, produk_jasa_nama, qty, price, subtotal')
+            .select('trans_id, kode_outlet, tanggal, trans_type_id, produk_jasa_id, produk_jasa_nama, qty, price, subtotal, id_payment')
             .gte('tanggal', startDate)
             .lte('tanggal', endDate)
             .order('tanggal', { ascending: true })
+            .order('id', { ascending: true })
         ),
 
         // 4. POS Trans Payment Details (Paginated)
@@ -203,6 +208,7 @@ export function usePosPeriodicDashboardData(
             .gte('tanggal', startDate)
             .lte('tanggal', endDate)
             .order('tanggal', { ascending: true })
+            .order('id_payment', { ascending: true })
         ),
 
         // 5. GC Payments (Paginated)
@@ -214,6 +220,7 @@ export function usePosPeriodicDashboardData(
             .gte('tanggal', startDate)
             .lte('tanggal', endDate)
             .order('tanggal', { ascending: true })
+            .order('id_payment', { ascending: true })
         ),
 
         // 6. POS Trans Reject (Paginated)
@@ -236,6 +243,22 @@ export function usePosPeriodicDashboardData(
 
       const rawOutlets: MasterOutlet[] = (outletsRes.data as MasterOutlet[]) || [];
 
+      // Only paid details count toward realized Gross Sales & historical category mix
+      const paidDetails = rawDetails.filter((d) => hasValidPaymentId(d.id_payment));
+
+      // Valid payment IDs referenced by trans_master OR paid trans_detail (matching Lapis 1 SQL logic)
+      const validPaymentIds = new Set<string>();
+      for (const m of rawMasters) {
+        if (hasValidPaymentId(m.id_payment)) {
+          validPaymentIds.add(m.id_payment.trim());
+        }
+      }
+      for (const d of paidDetails) {
+        if (hasValidPaymentId(d.id_payment)) {
+          validPaymentIds.add(d.id_payment.trim());
+        }
+      }
+
       // Combine payment records with deduplication by id_payment
       const paymentMap = new Map<string, PosPaymentDetails>();
       for (const p of rawPayments) {
@@ -247,14 +270,8 @@ export function usePosPeriodicDashboardData(
         }
       }
 
-      // Ensure any payments referenced in masters are fully captured
-      const missingPayIds = Array.from(
-        new Set(
-          rawMasters
-            .map((m) => m.id_payment)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0 && !paymentMap.has(id))
-        )
-      );
+      // Ensure any valid payments referenced in masters or paid details are fully captured
+      const missingPayIds = Array.from(validPaymentIds).filter((id) => !paymentMap.has(id));
 
       if (missingPayIds.length > 0) {
         const chunkSize = 50;
@@ -342,14 +359,21 @@ export function usePosPeriodicDashboardData(
         }
       }
 
-      // 2. Process Trans Details (Treatments, Products, Additional, GC)
-      for (const d of rawDetails) {
+      // 2. Process Paid Trans Details (Treatments, Products, Additional, GC & Gross Sales)
+      for (const d of paidDetails) {
         if (!outletMap.has(d.kode_outlet)) continue;
 
         const isTargetOutlet = selectedOutletCode === 'ALL' || d.kode_outlet === selectedOutletCode;
         const outletMetrics = outletMap.get(d.kode_outlet)!;
         const qty = Number(d.qty) || 1;
+        const lineSubtotal = Number(d.subtotal) || 0;
         const typeId = (d.trans_type_id || '').toUpperCase();
+
+        // Gross Sales matches Email Daily Report & Desktop POS
+        outletMetrics.totalSales += lineSubtotal;
+        if (isTargetOutlet) {
+          globalTotalSales += lineSubtotal;
+        }
 
         const updateMix = (mix: CategoryMix) => {
           if (typeId === 'BJ' || typeId.startsWith('BJ')) {
@@ -383,22 +407,22 @@ export function usePosPeriodicDashboardData(
         }
       }
 
-      // 3. Process Payments (Realized/Settled Revenue, Cash Drawer, Gift Certificates, Discounts)
+      // 3. Process Payments (Cash Drawer, Tenders, Gift Certificates, Discounts — exclude orphan payments)
       const allMergedPayments = Array.from(paymentMap.values());
       for (const p of allMergedPayments) {
         if (!outletMap.has(p.kode_outlet)) continue;
+        const normPayId = (p.id_payment || '').trim();
+        if (!normPayId || !validPaymentIds.has(normPayId)) continue;
 
         const isTargetOutlet = selectedOutletCode === 'ALL' || p.kode_outlet === selectedOutletCode;
         const outletMetrics = outletMap.get(p.kode_outlet)!;
 
-        const totalPay = Number(p.total) || 0;
         const vcash = Number(p.vcash) || 0;
         const vgift = Number(p.vgift) || 0;
         const vdisc = Number(p.vdisc) || 0;
         const vpromo = Number(p.vpromo) || 0;
 
-        // Add settled revenue and cash drawer share to outlet
-        outletMetrics.totalSales += totalPay;
+        // Add cash drawer and GC share to outlet (Gross Sales comes from paidDetails)
         outletMetrics.cashOnHand += vcash;
         if (vgift > 0) {
           outletMetrics.gcPayment += vgift;
@@ -406,7 +430,6 @@ export function usePosPeriodicDashboardData(
         }
 
         if (isTargetOutlet) {
-          globalTotalSales += totalPay;
           globalCashOnHand += vcash;
           if (vgift > 0) {
             globalGCPayment += vgift;
@@ -447,8 +470,8 @@ export function usePosPeriodicDashboardData(
           }
 
           // Promo tracking
-          const promoName = (p.namapromo || '').trim();
-          if (promoName && (vpromo > 0 || vdisc > 0)) {
+          const promoName = (p.namapromo || p.refpromo || '').trim();
+          if (promoName && promoName.toUpperCase() !== '(NONE)' && (vpromo > 0 || vdisc > 0)) {
             const pr = promoMap.get(promoName) || { totalDiscount: 0, usageCount: 0 };
             pr.totalDiscount += vpromo + vdisc;
             pr.usageCount += 1;

@@ -73,6 +73,7 @@ export interface PosTransDetail {
   qty: number;
   price?: number;
   subtotal?: number;
+  id_payment?: string | null;
 }
 
 export interface CategoryMix {

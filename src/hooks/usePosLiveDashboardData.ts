@@ -24,6 +24,9 @@ import { getAutoWIBOperationalDate } from '@/lib/dateUtils';
 
 const DEFAULT_DAILY_TARGET = 5000000; // Rp 5.000.000 / hari jika belum diset di master_outlet_sales_targets
 
+const hasValidPaymentId = (id?: string | null): id is string =>
+  typeof id === 'string' && id.trim().length > 0;
+
 const DEPT_LABELS: Record<string, string> = {
   TR: 'Therapist Foot (Reflexology)',
   TB: 'Therapist Body Massage',
@@ -158,7 +161,7 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
 
         supabase
           .from('ot_pos_trans_detail')
-          .select('trans_id, kode_outlet, tanggal, trans_type_id, produk_jasa_id, produk_jasa_nama, qty, price, subtotal')
+          .select('trans_id, kode_outlet, tanggal, trans_type_id, produk_jasa_id, produk_jasa_nama, qty, price, subtotal, id_payment')
           .eq('tanggal', localDateStr),
 
         supabase
@@ -245,6 +248,19 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
       const rawAbsen: HrdAbsenHarian[] = (absenRes.data as HrdAbsenHarian[]) || [];
       const rawKaryawan: HrdKaryawanInfo[] = (karyawanRes.data as HrdKaryawanInfo[]) || [];
 
+      // Build valid payment IDs from trans_master and paid trans_detail (matching Lapis 1 SQL)
+      const validPaymentIds = new Set<string>();
+      for (const m of rawMasters) {
+        if (hasValidPaymentId(m.id_payment)) {
+          validPaymentIds.add(m.id_payment.trim());
+        }
+      }
+      for (const d of rawDetails) {
+        if (hasValidPaymentId(d.id_payment)) {
+          validPaymentIds.add(d.id_payment.trim());
+        }
+      }
+
       // Combine payment records with deduplication
       const paymentMap = new Map<string, PosPaymentDetails>();
       for (const p of ((paymentDetailsRes.data as PosPaymentDetails[]) || [])) {
@@ -256,9 +272,7 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
         }
       }
 
-      const masterPayIds = Array.from(
-        new Set(rawMasters.map((m) => m.id_payment).filter((id): id is string => typeof id === 'string' && id.length > 0 && !paymentMap.has(id)))
-      );
+      const masterPayIds = Array.from(validPaymentIds).filter((id) => !paymentMap.has(id));
 
       if (masterPayIds.length > 0) {
         const { data: extraPayments } = await supabase
@@ -379,6 +393,7 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
       let globalTotalRejections = 0;
 
       const masterTypeMap = new Map<string, string>();
+      const activeStartedTransKeys = new Set<string>();
       const activeRoomsUsedMap = new Map<string, Set<string>>();
       const activeTherapistsWorkingMap = new Map<string, { rf: Set<string>; bm: Set<string> }>();
 
@@ -404,6 +419,10 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
         const statusUpper = (m.status_trans || '').trim().toUpperCase();
         const isStarted = statusUpper === 'STARTED' && subtotal > 0;
         const isCompleted = statusUpper === 'PAID' || statusUpper === 'CHECKOUT' || statusUpper === 'FINISHED';
+
+        if (isStarted) {
+          activeStartedTransKeys.add(`${m.kode_outlet}|${m.trans_id}`);
+        }
 
         if (isTargetOutlet) {
           if (isStarted) globalActiveCheckIns++;
@@ -443,12 +462,27 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
         if (!outletMap.has(d.kode_outlet)) continue;
         if (d.tanggal && d.tanggal !== localDateStr) continue;
 
+        const isPaid = hasValidPaymentId(d.id_payment);
+        const isActiveStarted = !isPaid && activeStartedTransKeys.has(`${d.kode_outlet}|${d.trans_id}`);
+        if (!isPaid && !isActiveStarted) continue; // Exclude voided ghost rows
+
         const qty = Number(d.qty) || 0;
         if (qty <= 0) continue;
 
         const isTargetOutlet = selectedOutletCode === 'ALL' || d.kode_outlet === selectedOutletCode;
+        const lineSubtotal = Number(d.subtotal) || 0;
         const tType = (d.trans_type_id || '').trim().toUpperCase();
         const itemName = (d.produk_jasa_nama || '').trim();
+
+        if (isPaid) {
+          if (isTargetOutlet) {
+            globalTotalSales += lineSubtotal;
+          }
+          const oMetricsForSales = outletMap.get(d.kode_outlet);
+          if (oMetricsForSales) {
+            oMetricsForSales.totalSales += lineSubtotal;
+          }
+        }
 
         let resolvedCategory: 'BJ' | 'BA' | 'BP' | 'BG' = 'BJ';
         if (tType === 'BA') resolvedCategory = 'BA';
@@ -507,9 +541,10 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
 
       for (const p of rawPayments) {
         if (!outletMap.has(p.kode_outlet)) continue;
-        if (p.tanggal && p.tanggal !== localDateStr) continue;
+        const normPayId = (p.id_payment || '').trim();
+        if (!normPayId || !validPaymentIds.has(normPayId)) continue;
+        if (p.tanggal && p.tanggal !== localDateStr && !p.id_payment.includes(`.PAY.${yymmdd}`)) continue;
 
-        const totalPay = Number(p.total) || 0;
         const cash = Number(p.vcash) || 0;
         const vgift = Number(p.vgift) || 0;
         const vpay1 = Number(p.vpayment1) || 0;
@@ -520,7 +555,6 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
         const isTargetOutlet = selectedOutletCode === 'ALL' || p.kode_outlet === selectedOutletCode;
 
         if (isTargetOutlet) {
-          globalTotalSales += totalPay;
           globalCashOnHand += cash;
           if (vgift > 0) {
             globalGCPayment += vgift;
@@ -541,8 +575,8 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
             addPaymentTender(m2, vpay2);
           }
 
-          const promoLabel = p.namapromo?.trim() || p.refpromo?.trim();
-          if (promoLabel && (vpromo > 0 || vdisc > 0)) {
+          const promoLabel = (p.namapromo?.trim() || p.refpromo?.trim() || '');
+          if (promoLabel && promoLabel.toUpperCase() !== '(NONE)' && (vpromo > 0 || vdisc > 0)) {
             const promoNorm = promoLabel.toUpperCase();
             const curPromo = promoMap.get(promoNorm) || { totalDiscount: 0, usageCount: 0 };
             curPromo.totalDiscount += (vpromo + vdisc);
@@ -553,7 +587,6 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
 
         const outletMetrics = outletMap.get(p.kode_outlet);
         if (outletMetrics) {
-          outletMetrics.totalSales += totalPay;
           outletMetrics.cashOnHand += cash;
           if (vgift > 0) {
             outletMetrics.gcPayment += vgift;

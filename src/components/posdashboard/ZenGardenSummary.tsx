@@ -146,7 +146,7 @@ export const ZenGardenSummary: React.FC<ZenGardenSummaryProps> = ({
                 Discounts / Promos
               </span>
               <span className="font-semibold text-zen-bark">
-                {formatIDR(summary.totalDiscounts)}
+                {formatIDR(summary.totalDiscounts + summary.totalPromos)}
               </span>
             </div>
           )}

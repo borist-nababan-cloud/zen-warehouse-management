@@ -113,7 +113,7 @@ export function PosPeriodicDashboardPage() {
               paymentBreakdown={paymentBreakdown}
               promoImpact={promoImpact}
               totalSales={summary.totalSales}
-              totalDiscounts={summary.totalDiscounts}
+              totalDiscounts={summary.totalDiscounts + summary.totalPromos}
             />
 
             {/* 4. Walk-in Rejection Analysis */}
