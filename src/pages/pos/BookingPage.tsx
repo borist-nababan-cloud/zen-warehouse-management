@@ -10,6 +10,7 @@ import {
   Edit3,
   Eye,
   Lock,
+  MessageSquare,
   Phone,
   Plus,
   RefreshCw,
@@ -49,6 +50,8 @@ import {
 } from '@/services/posBookingService'
 import type { MasterOutlet } from '@/types/database'
 import { BookingFormDialog } from './BookingFormDialog'
+import { BookingNotificationStatusBar } from './BookingNotificationStatusBar'
+import { BookingPreConfirmPanel } from './BookingPreConfirmPanel'
 import { TherapistFastSearch } from './TherapistFastSearch'
 
 const MULTI_OUTLET_ROLES = [5, 8, 13, 16, 20]
@@ -105,6 +108,7 @@ export function BookingPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedSearch, setDebouncedSearch] = useState<string>('')
+  const [activeMainTab, setActiveMainTab] = useState<'official' | 'requests'>('official')
 
   // Form Tambah / Ubah Booking
   const [formOpen, setFormOpen] = useState(false)
@@ -183,6 +187,20 @@ export function BookingPage() {
     refetchIntervalInBackground: false,
   })
 
+  const preConfirmCountQuery = useQuery({
+    queryKey: ['pos-booking-requests', effectiveOutlet, 'ACTIVE', ''],
+    queryFn: () =>
+      posBookingService.getBookingRequests({
+        kodeOutlet: effectiveOutlet,
+        status: 'ACTIVE',
+        search: null,
+      }),
+    enabled: Boolean(user && effectiveOutlet),
+    refetchInterval: 45000,
+    refetchIntervalInBackground: false,
+  })
+  const activePreConfirmCount = preConfirmCountQuery.data?.summary?.active_count ?? 0
+
   const assignMutation = useMutation({
     mutationFn: (args: { guestId: string; therapistKodekaryawan: string | null }) =>
       posBookingService.assignGuestTherapist(args.guestId, args.therapistKodekaryawan),
@@ -228,6 +246,7 @@ export function BookingPage() {
       }
     }
     void bookingsQuery.refetch()
+    void queryClient.invalidateQueries({ queryKey: ['pos-booking-requests'] })
   }
 
   const handleOpenCreate = () => {
@@ -321,6 +340,83 @@ export function BookingPage() {
           </Card>
         )}
 
+        {/* Tab Utama: Booking Resmi (POS) vs Permintaan Online (Pre-Confirm) */}
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-zen-border bg-card p-1">
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('official')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              activeMainTab === 'official'
+                ? 'bg-zen-matcha text-white shadow-xs'
+                : 'text-zen-charcoal/70 hover:text-zen-charcoal'
+            }`}
+          >
+            <CalendarCheck className="h-3.5 w-3.5" />
+            <span>Booking Resmi (POS)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('requests')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              activeMainTab === 'requests'
+                ? 'bg-zen-matcha text-white shadow-xs'
+                : 'text-zen-charcoal/70 hover:text-zen-charcoal'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>Permintaan Online (Pre-Confirm)</span>
+            {activePreConfirmCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                  activeMainTab === 'requests'
+                    ? 'bg-white text-zen-moss'
+                    : 'bg-amber-500 text-white'
+                }`}
+              >
+                {activePreConfirmCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeMainTab === 'requests' ? (
+          <div className="space-y-4">
+            {!isOutletLocked && (
+              <Card className="border-zen-border bg-card">
+                <CardContent className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-muted-foreground">
+                    Pilih cabang outlet untuk meninjau antrean permintaan booking online dari Members App:
+                  </div>
+                  <div className="w-full sm:w-72">
+                    <Select value={effectiveOutlet || ''} onValueChange={setSelectedOutlet}>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Pilih outlet..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(outletsQuery.data || []).map((o) => (
+                          <SelectItem key={o.kode_outlet} value={o.kode_outlet} className="text-xs">
+                            [{o.kode_outlet}] {o.name_outlet}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            <BookingPreConfirmPanel
+              kodeOutlet={effectiveOutlet}
+              canManage={canManageBooking}
+              onApprovedSuccess={() => {
+                void bookingsQuery.refetch()
+                void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+              }}
+            />
+          </div>
+        ) : (
+          <>
         {/* Filter Bar */}
         <Card className="border-zen-border bg-card">
           <CardContent className="p-4">
@@ -579,6 +675,28 @@ export function BookingPage() {
                             Catatan: {booking.notes}
                           </p>
                         )}
+
+                        {(booking.source === 'MEMBERS_APP' ||
+                          booking.notif_wa_status ||
+                          booking.notif_email_status) && (
+                          <div className="pt-1">
+                            <BookingNotificationStatusBar
+                              bookingId={booking.id}
+                              waStatus={booking.notif_wa_status ?? null}
+                              waError={booking.notif_wa_error ?? null}
+                              emailStatus={booking.notif_email_status ?? null}
+                              emailError={booking.notif_email_error ?? null}
+                              canResend={serverCanManage && !isLockedStatus}
+                              compact
+                              onResent={() => {
+                                void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+                                void queryClient.invalidateQueries({
+                                  queryKey: ['pos-booking-requests'],
+                                })
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Aksi Resepsionis (Role 19 ONLY) */}
@@ -755,6 +873,8 @@ export function BookingPage() {
               )
             })}
           </div>
+        )}
+          </>
         )}
       </div>
 

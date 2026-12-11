@@ -12,6 +12,93 @@ export type PosBookingStatus =
 export type PosBookingServiceType = 'RF' | 'BM'
 export type PosBookingGender = 'L' | 'P'
 
+export type PosBookingRequestStatus =
+  | 'PENDING_CONFIRMATION'
+  | 'IN_DISCUSSION'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED_BY_MEMBER'
+
+export interface PosBookingRequestGuest {
+  guest_order: number
+  guest_name: string
+  guest_gender?: PosBookingGender | null
+  service_type: PosBookingServiceType
+  preferred_therapist_gender?: 'any' | 'male' | 'female' | string
+  guest_notes?: string | null
+}
+
+export type PosBookingNotifStatus = 'SENT' | 'FAILED' | 'SKIPPED' | null
+
+export interface BookingNotificationChannelResult {
+  status: 'SENT' | 'FAILED' | 'SKIPPED' | 'ALREADY_SENT'
+  recipient: string | null
+  error: string | null
+}
+
+export interface SendBookingConfirmationResponse {
+  success: boolean
+  booking_id: string
+  booking_number: string
+  whatsapp: BookingNotificationChannelResult | null
+  email: BookingNotificationChannelResult | null
+}
+
+export interface PosBookingRequestRecord {
+  id: string
+  request_number: string
+  kode_outlet: string
+  name_outlet: string
+  member_id: string
+  member_code: string | null
+  member_verified: boolean
+  contact_name: string
+  contact_phone_wa: string
+  requested_date: string
+  requested_time: string
+  guest_count: number
+  guests_payload: PosBookingRequestGuest[]
+  wellness_snapshot: PosBookingWellnessNotes
+  notes: string | null
+  chat_room_id: string | null
+  chat_status: string | null
+  chat_unread_by_outlet: boolean
+  chat_last_message: string | null
+  chat_last_message_at: string | null
+  status: PosBookingRequestStatus
+  posted_booking_id: string | null
+  posted_booking_number: string | null
+  reviewed_by: string | null
+  reviewed_by_name: string | null
+  reviewed_at: string | null
+  rejection_reason: string | null
+  notif_wa_status?: PosBookingNotifStatus
+  notif_wa_error?: string | null
+  notif_wa_sent_at?: string | null
+  notif_email_status?: PosBookingNotifStatus
+  notif_email_error?: string | null
+  notif_email_sent_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PosBookingRequestSummary {
+  active_count: number
+  pending_count: number
+  discussion_count: number
+  approved_count: number
+  rejected_count: number
+}
+
+export interface PosBookingRequestListResponse {
+  kode_outlet: string
+  name_outlet: string
+  is_outlet_locked: boolean
+  can_manage_request: boolean
+  summary: PosBookingRequestSummary
+  requests: PosBookingRequestRecord[]
+}
+
 export interface PosBookingWellnessNotes {
   pressure_level?: string
   preferred_therapist_gender?: string
@@ -57,6 +144,12 @@ export interface PosBookingRecord {
   created_by_name: string | null
   created_at: string
   updated_at: string
+  notif_wa_status?: PosBookingNotifStatus
+  notif_wa_error?: string | null
+  notif_wa_sent_at?: string | null
+  notif_email_status?: PosBookingNotifStatus
+  notif_email_error?: string | null
+  notif_email_sent_at?: string | null
   guests: PosBookingGuest[]
 }
 
@@ -313,5 +406,149 @@ export const posBookingService = {
     }
 
     return data as { success: boolean; id: string; status: PosBookingStatus }
+  },
+
+  /**
+   * Memuat daftar permintaan booking online (pra-konfirmasi) untuk 1 outlet.
+   */
+  async getBookingRequests(params: {
+    kodeOutlet: string | null
+    status?: string | null
+    search?: string | null
+  }): Promise<PosBookingRequestListResponse> {
+    const { data, error } = await supabase.rpc('get_pos_booking_requests', {
+      p_kode_outlet: params.kodeOutlet,
+      p_status: params.status || 'ACTIVE',
+      p_search: params.search?.trim() || null,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Gagal memuat daftar permintaan booking online.')
+    }
+
+    if (!data) {
+      throw new Error('Data permintaan booking tidak tersedia.')
+    }
+
+    return data as PosBookingRequestListResponse
+  },
+
+  /**
+   * Mengambil data permintaan booking pra-konfirmasi yang tertaut ke sebuah room chat CRM.
+   */
+  async getBookingRequestByChatRoom(roomId: string): Promise<{
+    can_manage_request: boolean
+    request: PosBookingRequestRecord | null
+  }> {
+    const { data, error } = await supabase.rpc('get_booking_request_by_chat_room', {
+      p_room_id: roomId,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Gagal memeriksa detail pre-booking untuk chat ini.')
+    }
+
+    return (data || {
+      can_manage_request: false,
+      request: null,
+    }) as {
+      can_manage_request: boolean
+      request: PosBookingRequestRecord | null
+    }
+  },
+
+  /**
+   * Menyetujui permintaan pre-confirmation & mempostingnya secara atomik ke POS Booking (Role 19).
+   */
+  async approveAndPostBookingRequest(
+    requestId: string,
+    payload: SavePosBookingPayload
+  ): Promise<{
+    success: boolean
+    request_id: string
+    request_number: string
+    booking_id: string
+    booking_number: string
+  }> {
+    const { data, error } = await supabase.rpc('approve_and_post_booking_request', {
+      p_request_id: requestId,
+      p_booking_date: payload.booking_date,
+      p_booking_time: payload.booking_time,
+      p_contact_name: payload.contact_name,
+      p_contact_phone_wa: payload.contact_phone_wa,
+      p_notes: payload.notes,
+      p_guests: payload.guests,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Gagal menyetujui dan memposting booking.')
+    }
+
+    return data as {
+      success: boolean
+      request_id: string
+      request_number: string
+      booking_id: string
+      booking_number: string
+    }
+  },
+
+  /**
+   * Menolak permintaan pre-confirmation dengan alasan wajib (Role 19).
+   */
+  async rejectBookingRequest(
+    requestId: string,
+    reason: string
+  ): Promise<{ success: boolean; request_id: string; status: PosBookingRequestStatus }> {
+    const { data, error } = await supabase.rpc('reject_booking_request', {
+      p_request_id: requestId,
+      p_reason: reason.trim(),
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Gagal menolak permintaan booking.')
+    }
+
+    return data as { success: boolean; request_id: string; status: PosBookingRequestStatus }
+  },
+
+  /**
+   * Mengirim atau mengirim ulang notifikasi konfirmasi booking via WhatsApp (Fonnte)
+   * dan Email (n8n Webhook -> Gmail) melalui Edge Function `send-booking-confirmation` (Role 19).
+   */
+  async sendBookingConfirmation(
+    bookingId: string,
+    options?: {
+      channels?: Array<'WHATSAPP' | 'EMAIL'>
+      forceResend?: boolean
+    }
+  ): Promise<SendBookingConfirmationResponse> {
+    const { data, error } = await supabase.functions.invoke('send-booking-confirmation', {
+      body: {
+        booking_id: bookingId,
+        channels: options?.channels,
+        force_resend: Boolean(options?.forceResend),
+      },
+    })
+
+    if (error) {
+      let msg = error.message || 'Gagal memanggil fungsi pengiriman notifikasi booking.'
+      const ctx = (error as { context?: Response }).context
+      if (ctx && typeof ctx.json === 'function') {
+        try {
+          const parsed = (await ctx.json()) as { error?: string }
+          if (parsed?.error) msg = parsed.error
+        } catch {
+          // ignore JSON parse failure on error context
+        }
+      }
+      throw new Error(msg)
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw new Error('Respons server notifikasi booking tidak valid.')
+    }
+
+    return data as SendBookingConfirmationResponse
   },
 }

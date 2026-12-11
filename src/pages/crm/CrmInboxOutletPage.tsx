@@ -1,20 +1,37 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthUser } from '@/hooks/useAuth'
 import { DashboardLayout } from '@/components/layout/Sidebar'
 import { CrmChatBox, ChatRoom } from './CrmChatBox'
-import { 
-  MessageSquare, 
-  Search, 
-  RefreshCw, 
-  Building2, 
-  CalendarCheck
+import { posBookingService, type PosBookingRequestRecord } from '@/services/posBookingService'
+import {
+  ApproveBookingRequestDialog,
+  formatRequestWellnessSummary,
+  RejectBookingRequestDialog,
+  REQUEST_STATUS_BADGE_CLASSES,
+  REQUEST_STATUS_LABELS,
+} from '@/pages/pos/ApproveBookingRequestDialog'
+import { BookingNotificationStatusBar } from '@/pages/pos/BookingNotificationStatusBar'
+import {
+  MessageSquare,
+  Search,
+  RefreshCw,
+  Building2,
+  CalendarCheck,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  HeartHandshake,
 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 
 export function CrmInboxOutletPage() {
   const { user } = useAuthUser()
+  const queryClient = useQueryClient()
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
@@ -22,6 +39,8 @@ export function CrmInboxOutletPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ACTIVE_WAITING') // 'ALL' | 'ACTIVE_WAITING' | 'WAITING_STAFF' | 'RESOLVED'
   const [outlets, setOutlets] = useState<{ kode_outlet: string; nama_outlet: string }[]>([])
   const [selectedOutlet, setSelectedOutlet] = useState<string>('')
+  const [approveTarget, setApproveTarget] = useState<PosBookingRequestRecord | null>(null)
+  const [rejectTarget, setRejectTarget] = useState<PosBookingRequestRecord | null>(null)
 
   // Determine user outlet permissions (Roles 5, 8, 13 have multi-outlet access)
   const isMultiOutletRole = user?.user_role === 8 || user?.user_role === 5 || user?.user_role === 13
@@ -131,6 +150,144 @@ export function CrmInboxOutletPage() {
   const selectedRoom = useMemo(() => {
     return rooms.find((r) => r.id === selectedRoomId) || null
   }, [rooms, selectedRoomId])
+
+  const linkedRequestQuery = useQuery({
+    queryKey: ['crm-room-booking-request', selectedRoomId],
+    queryFn: () => posBookingService.getBookingRequestByChatRoom(selectedRoomId!),
+    enabled: Boolean(selectedRoomId),
+  })
+
+  useEffect(() => {
+    if (!selectedRoomId) return
+    const ch = supabase
+      .channel(`crm_req_sync_${selectedRoomId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'web_booking_requests',
+          filter: `chat_room_id=eq.${selectedRoomId}`,
+        },
+        () => {
+          void queryClient.invalidateQueries({
+            queryKey: ['crm-room-booking-request', selectedRoomId],
+          })
+          void fetchRooms()
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(ch)
+    }
+  }, [selectedRoomId, queryClient, fetchRooms])
+
+  const linkedRequest = linkedRequestQuery.data?.request || null
+  const canManageRole19 =
+    user?.user_role === 19 && Boolean(linkedRequestQuery.data?.can_manage_request)
+  const canManageLinkedRequest =
+    canManageRole19 &&
+    Boolean(linkedRequest) &&
+    (linkedRequest?.status === 'PENDING_CONFIRMATION' ||
+      linkedRequest?.status === 'IN_DISCUSSION')
+
+  const preBookingBanner = useMemo(() => {
+    if (!linkedRequest) return undefined
+    const wellnessText = formatRequestWellnessSummary(linkedRequest.wellness_snapshot)
+    return (
+      <div className="px-4 py-3 bg-[#F4F6EE] dark:bg-[#23261b] border-b border-[#889D35]/30 space-y-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <code className="text-[11px] font-mono font-bold text-[#6E8027] bg-white dark:bg-[#191914] px-2 py-0.5 rounded border border-[#889D35]/30">
+              {linkedRequest.request_number}
+            </code>
+            <Badge className={`text-[10px] border ${REQUEST_STATUS_BADGE_CLASSES[linkedRequest.status]}`}>
+              {REQUEST_STATUS_LABELS[linkedRequest.status]}
+            </Badge>
+            <span className="text-xs text-[#3C3C32] dark:text-[#EBE6DF] inline-flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-[#889D35]" />
+              {linkedRequest.requested_date}
+            </span>
+            <span className="text-xs text-[#3C3C32] dark:text-[#EBE6DF] inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-[#889D35]" />
+              {linkedRequest.requested_time} WIB
+            </span>
+          </div>
+
+          {canManageLinkedRequest && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setRejectTarget(linkedRequest)}
+                className="h-7 px-2.5 text-[11px] border-rose-300 text-rose-700 hover:bg-rose-50 dark:text-rose-300"
+              >
+                <XCircle className="w-3.5 h-3.5 mr-1" />
+                Tolak
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setApproveTarget(linkedRequest)}
+                className="h-7 px-2.5 text-[11px] bg-[#889D35] hover:bg-[#6E8027] text-white"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                Setujui & Posting ke POS Booking
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {linkedRequest.guests_payload.map((g, idx) => (
+            <span
+              key={idx}
+              className="text-[11px] px-2 py-0.5 rounded bg-white/80 dark:bg-[#191914] border border-[#D2C0A7]/50 text-[#3C3C32] dark:text-[#EBE6DF]"
+            >
+              {idx + 1}. {g.guest_name} (<strong>{g.service_type}</strong>
+              {g.guest_gender ? ` • ${g.guest_gender}` : ''})
+            </span>
+          ))}
+        </div>
+
+        {wellnessText && (
+          <p className="text-[11px] text-[#6E8027] dark:text-[#b4c85d] flex items-center gap-1">
+            <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+            <span>Wellness: {wellnessText}</span>
+          </p>
+        )}
+
+        {linkedRequest.status === 'APPROVED' && linkedRequest.posted_booking_number && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              Sudah diposting ke POS Booking:{' '}
+              <code className="font-mono">{linkedRequest.posted_booking_number}</code>
+            </p>
+            {linkedRequest.posted_booking_id && (
+              <BookingNotificationStatusBar
+                bookingId={linkedRequest.posted_booking_id}
+                waStatus={linkedRequest.notif_wa_status ?? null}
+                waError={linkedRequest.notif_wa_error ?? null}
+                emailStatus={linkedRequest.notif_email_status ?? null}
+                emailError={linkedRequest.notif_email_error ?? null}
+                canResend={canManageRole19}
+                compact
+                onResent={() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: ['crm-room-booking-request', selectedRoomId],
+                  })
+                  void queryClient.invalidateQueries({ queryKey: ['pos-booking-requests'] })
+                  void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+                }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }, [linkedRequest, canManageLinkedRequest, canManageRole19, queryClient, selectedRoomId])
 
   const unreadCount = useMemo(() => {
     return rooms.filter((r) => r.unread_by_outlet && r.status !== 'RESOLVED').length
@@ -308,10 +465,15 @@ export function CrmInboxOutletPage() {
                         </div>
 
                         {/* Outlet Tag & Status Tag */}
-                        <div className="flex items-center gap-1.5 mb-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           {r.kode_outlet && (
                             <span className="text-[10px] px-1.5 py-0.2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded font-mono">
                               {r.kode_outlet}
+                            </span>
+                          )}
+                          {(r.last_message?.includes('REQ.') || r.last_message?.includes('[Permintaan Booking')) && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-[#889D35]/15 text-[#6E8027] dark:text-[#b4c85d] rounded font-semibold">
+                              Pre-Booking
                             </span>
                           )}
                           {isWaiting ? (
@@ -342,13 +504,20 @@ export function CrmInboxOutletPage() {
           </div>
 
           {/* Right Column: Chat Box */}
-          <div className="hidden md:flex flex-1 flex-col bg-zinc-50/50 dark:bg-zinc-900/50">
+          <div className="hidden md:flex flex-1 flex-col bg-zinc-50/50 dark:bg-zinc-900/50 min-h-0">
             {selectedRoom ? (
               <CrmChatBox
                 key={selectedRoom.id}
                 room={selectedRoom}
                 staffRoleType="OUTLET_STAFF"
-                onRoomUpdated={fetchRooms}
+                heightClassName="h-full"
+                topBanner={preBookingBanner}
+                onRoomUpdated={() => {
+                  void fetchRooms()
+                  void queryClient.invalidateQueries({
+                    queryKey: ['crm-room-booking-request', selectedRoom.id],
+                  })
+                }}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-zinc-400">
@@ -366,6 +535,28 @@ export function CrmInboxOutletPage() {
           </div>
         </div>
       </div>
+
+      <ApproveBookingRequestDialog
+        request={approveTarget}
+        open={Boolean(approveTarget)}
+        onOpenChange={(open) => {
+          if (!open) setApproveTarget(null)
+        }}
+        onApproved={() => {
+          void fetchRooms()
+        }}
+      />
+
+      <RejectBookingRequestDialog
+        request={rejectTarget}
+        open={Boolean(rejectTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRejectTarget(null)
+        }}
+        onRejected={() => {
+          void fetchRooms()
+        }}
+      />
     </DashboardLayout>
   )
 }

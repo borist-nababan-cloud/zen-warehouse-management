@@ -51,6 +51,8 @@ interface CrmChatBoxProps {
   room: ChatRoom
   staffRoleType: 'OUTLET_STAFF' | 'WEB_ADMIN'
   onRoomUpdated?: () => void
+  heightClassName?: string
+  topBanner?: React.ReactNode
 }
 
 const QUICK_REPLIES = [
@@ -61,7 +63,13 @@ const QUICK_REPLIES = [
   'Terima kasih telah menghubungi Zen Family Spa. Semoga hari Anda menyenangkan!'
 ]
 
-export function CrmChatBox({ room, staffRoleType, onRoomUpdated }: CrmChatBoxProps) {
+export function CrmChatBox({
+  room,
+  staffRoleType,
+  onRoomUpdated,
+  heightClassName = 'h-[700px]',
+  topBanner,
+}: CrmChatBoxProps) {
   const { user } = useAuthUser()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [inputText, setInputText] = useState('')
@@ -205,7 +213,9 @@ export function CrmChatBox({ room, staffRoleType, onRoomUpdated }: CrmChatBoxPro
   const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(`Halo Kak ${room.member_name}, kami dari Zen Family Spa terkait percakapan Anda di website...`)}` : null
 
   return (
-    <div className="flex flex-col h-[700px] bg-white dark:bg-[#1f1f1a] rounded-xl border border-[#D2C0A7]/30 dark:border-[#38382E] shadow-sm overflow-hidden">
+    <div
+      className={`flex flex-col ${heightClassName} bg-white dark:bg-[#1f1f1a] rounded-xl border border-[#D2C0A7]/30 dark:border-[#38382E] shadow-sm overflow-hidden`}
+    >
       {/* Header Room Info */}
       <div className="px-5 py-4 border-b border-[#D2C0A7]/30 dark:border-[#38382E] bg-[#F8F5F1] dark:bg-[#25251e] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -272,6 +282,9 @@ export function CrmChatBox({ room, staffRoleType, onRoomUpdated }: CrmChatBoxPro
           )}
         </div>
       </div>
+
+      {/* Optional Pre-Confirmation Booking Banner */}
+      {topBanner}
 
       {/* Messages Scroll Area */}
       <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#FAF8F5] dark:bg-[#181814]">
