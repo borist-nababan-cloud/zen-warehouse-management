@@ -183,7 +183,7 @@ export function SearchableSelect({
             className={
                 renderInline
                     ? cn(
-                          "absolute left-0 right-0 z-50 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg pointer-events-auto animate-in fade-in-0 zoom-in-95",
+                          "absolute left-0 right-0 w-full max-w-full z-50 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg pointer-events-auto animate-in fade-in-0 zoom-in-95",
                           openUpward ? "bottom-full mb-1" : "top-full mt-1"
                       )
                     : "fixed overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md pointer-events-auto animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
@@ -240,24 +240,24 @@ export function SearchableSelect({
     )
 
     return (
-        <div className={cn("relative w-full", className)}>
+        <div className={cn("relative w-full min-w-0 max-w-full", className)}>
             <Button
                 ref={triggerRef}
                 type="button"
                 variant="outline"
                 role="combobox"
                 aria-expanded={open}
-                className="w-full min-w-0 overflow-hidden justify-between bg-background px-3 font-normal"
+                className="w-full max-w-full min-w-0 overflow-hidden justify-between bg-background px-3 font-normal"
                 onClick={handleToggle}
                 disabled={disabled}
             >
                 {selectedOption ? (
-                    <span className="truncate text-left flex-1">
+                    <span className="block min-w-0 flex-1 truncate text-left">
                         {selectedOption.label}
                         {selectedOption.subLabel && <span className="ml-2 text-muted-foreground text-xs">({selectedOption.subLabel})</span>}
                     </span>
                 ) : (
-                    <span className="text-muted-foreground">{placeholder}</span>
+                    <span className="block min-w-0 flex-1 truncate text-left text-muted-foreground">{placeholder}</span>
                 )}
                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
             </Button>

@@ -29,6 +29,7 @@ import { GcListPage } from './pages/pos/GcListPage'
 import { GcComplimentPage } from './pages/pos/GcComplimentPage'
 import { TherapistFlowPage } from './pages/pos/TherapistFlowPage'
 import { BookingPage } from './pages/pos/BookingPage'
+import { PosMasterMenuPage } from './pages/pos/PosMasterMenuPage'
 import { OutletInfoPage } from './pages/master/OutletInfoPage'
 import { IssueCategoriesPage } from './pages/master/IssueCategoriesPage'
 import { ShrinkageCategoriesPage } from './pages/master/ShrinkageCategoriesPage'
@@ -114,6 +115,7 @@ import { UserTestimonialsPage } from '@/pages/web/UserTestimonialsPage'
 import { NewsPromoPage } from '@/pages/web/NewsPromoPage'
 import { CrmInboxOutletPage } from '@/pages/crm/CrmInboxOutletPage'
 import { CrmInboxHoldingPage } from '@/pages/crm/CrmInboxHoldingPage'
+import { GuestRatingReportPage } from '@/pages/crm/GuestRatingReportPage'
 import { TrCategoryPage } from '@/pages/hrd/TrCategoryPage'
 import { TrVariablePage } from '@/pages/hrd/TrVariablePage'
 import { TrCreateEvaluationPage } from '@/pages/hrd/TrCreateEvaluationPage'
@@ -318,6 +320,16 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[5, 6, 8, 11, 13, 14, 15, 16, 19, 20]} strictRoles>
                 <BookingPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* POS - Master Menu */}
+          <Route
+            path="/pos/master-menu"
+            element={
+              <ProtectedRoute allowedRoles={[5, 6, 8, 10, 18]} strictRoles>
+                <PosMasterMenuPage />
               </ProtectedRoute>
             }
           />
@@ -1161,6 +1173,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[10, 8, 18]}>
                 <CrmInboxHoldingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/crm/guest-rating-report"
+            element={
+              <ProtectedRoute allowedRoles={[5, 8, 13, 14, 15, 18, 20]} strictRoles>
+                <GuestRatingReportPage />
               </ProtectedRoute>
             }
           />

@@ -71,7 +71,8 @@ import {
   Gift,
   ArrowUpDown,
   TicketPlus,
-  CalendarCheck
+  CalendarCheck,
+  Star
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ROLE_LABELS, type RoleId } from '@/types/database'
@@ -150,7 +151,7 @@ const navItems: NavItem[] = [
     title: 'POS',
     path: '#',
     icon: Store,
-    roleIds: [5, 6, 8, 11, 13, 14, 15, 16, 19, 20],
+    roleIds: [5, 6, 8, 10, 11, 13, 14, 15, 16, 18, 19, 20],
     strictRoles: true,
     children: [
       {
@@ -180,6 +181,13 @@ const navItems: NavItem[] = [
         path: '/pos/booking',
         icon: CalendarCheck,
         roleIds: [5, 6, 8, 11, 13, 14, 15, 16, 19, 20],
+        strictRoles: true,
+      },
+      {
+        title: 'Master Menu',
+        path: '/pos/master-menu',
+        icon: BookOpen,
+        roleIds: [5, 6, 8, 10, 18],
         strictRoles: true,
       },
     ],
@@ -477,7 +485,7 @@ const webDataGroup: NavGroup = {
 const crmGroup: NavGroup = {
   title: 'CRM',
   icon: MessageSquare,
-  roleIds: [5, 6, 8, 10, 13, 18, 19],
+  roleIds: [5, 6, 8, 10, 13, 14, 15, 18, 19, 20],
   defaultOpen: false,
   children: [
     {
@@ -491,6 +499,13 @@ const crmGroup: NavGroup = {
       path: '/crm/inbox-holding',
       icon: Headphones,
       roleIds: [10, 8, 18]
+    },
+    {
+      title: 'Guest Rating Report',
+      path: '/crm/guest-rating-report',
+      icon: Star,
+      roleIds: [5, 8, 13, 14, 15, 18, 20],
+      strictRoles: true
     }
   ]
 }
