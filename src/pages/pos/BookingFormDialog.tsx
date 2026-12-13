@@ -6,6 +6,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Send,
   Trash2,
   UserPlus,
 } from 'lucide-react'
@@ -67,6 +68,9 @@ interface BookingFormDialogProps {
   defaultDate: string
   editingBooking: PosBookingRecord | null
   initialContact?: BookingInitialContact | null
+  autoSendWaOnCreate?: boolean
+  outletWaConnected?: boolean
+  waChatId?: string | null
   onSaved: () => void
 }
 
@@ -116,6 +120,9 @@ export function BookingFormDialog({
   defaultDate,
   editingBooking,
   initialContact,
+  autoSendWaOnCreate = false,
+  outletWaConnected = false,
+  waChatId = null,
   onSaved,
 }: BookingFormDialogProps) {
   const [bookingDate, setBookingDate] = useState(defaultDate)
@@ -128,10 +135,12 @@ export function BookingFormDialog({
   const [contactLookupDone, setContactLookupDone] = useState(false)
   const [notes, setNotes] = useState('')
   const [guests, setGuests] = useState<GuestDraft[]>([createEmptyGuestDraft()])
+  const [sendWaAfterCreate, setSendWaAfterCreate] = useState(Boolean(autoSendWaOnCreate))
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     if (!open) return
+    setSendWaAfterCreate(Boolean(autoSendWaOnCreate))
 
     if (editingBooking) {
       setBookingDate(editingBooking.booking_date || defaultDate)
@@ -239,7 +248,7 @@ export function BookingFormDialog({
       setNotes('')
       setGuests([createEmptyGuestDraft()])
     }
-  }, [open, editingBooking, initialContact, defaultDate])
+  }, [open, editingBooking, initialContact, defaultDate, autoSendWaOnCreate])
 
   const handleSearchContactMember = async () => {
     const raw = contactPhoneWa.trim()
@@ -432,7 +441,48 @@ export function BookingFormDialog({
         toast.success(`Booking ${res.booking_number} berhasil diperbarui.`)
       } else {
         const res = await posBookingService.createBooking(payload)
-        toast.success(`Booking baru ${res.booking_number} berhasil disimpan.`)
+        if (sendWaAfterCreate) {
+          if (contactPhoneWa.trim() || contactMemberId || waChatId) {
+            try {
+              const notifyRes = await posBookingService.sendBookingConfirmation(res.id, {
+                channels: ['WHATSAPP'],
+                preferredChatId: waChatId,
+              })
+              const waResult = notifyRes.whatsapp
+              if (waResult?.status === 'SENT') {
+                if (waResult.provider === 'OUTLET_WA_BRIDGE') {
+                  toast.success(
+                    `Booking ${res.booking_number} disimpan & konfirmasi terkirim via WhatsApp Outlet.`
+                  )
+                } else {
+                  toast.success(
+                    `Booking ${res.booking_number} disimpan & konfirmasi WhatsApp terkirim (via Fonnte Pusat).`
+                  )
+                }
+              } else if (waResult?.status === 'ALREADY_SENT') {
+                toast.success(`Booking baru ${res.booking_number} berhasil disimpan.`)
+              } else {
+                toast.warning(
+                  `Booking ${res.booking_number} disimpan, namun konfirmasi WhatsApp tidak terkirim: ${
+                    waResult?.error || 'Saluran WhatsApp tidak tersedia.'
+                  }`
+                )
+              }
+            } catch (waErr) {
+              toast.warning(
+                `Booking ${res.booking_number} disimpan, namun gagal mengirim konfirmasi WhatsApp: ${
+                  waErr instanceof Error ? waErr.message : 'Kesalahan koneksi.'
+                }`
+              )
+            }
+          } else {
+            toast.warning(
+              `Booking ${res.booking_number} disimpan, namun konfirmasi WhatsApp dilewati karena nomor WhatsApp pemesan kosong.`
+            )
+          }
+        } else {
+          toast.success(`Booking baru ${res.booking_number} berhasil disimpan.`)
+        }
       }
       onOpenChange(false)
       onSaved()
@@ -818,6 +868,29 @@ export function BookingFormDialog({
               )
             })}
           </div>
+
+          {!editingBooking && (
+            <label className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sendWaAfterCreate}
+                onChange={(e) => setSendWaAfterCreate(e.target.checked)}
+                disabled={submitting}
+                className="mt-0.5 h-4 w-4 rounded border-border accent-zen-matcha cursor-pointer"
+              />
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Send className="h-3.5 w-3.5 text-zen-matcha" />
+                  <span>Kirim konfirmasi reservasi via WhatsApp setelah booking disimpan</span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {outletWaConnected
+                    ? 'Prioritas menggunakan WhatsApp Outlet yang terhubung (otomatis fallback ke Fonnte Pusat jika bermasalah).'
+                    : 'WhatsApp Outlet belum terhubung — pengiriman menggunakan Fonnte Pusat jika nomor WhatsApp tersedia.'}
+                </p>
+              </div>
+            </label>
+          )}
 
           <DialogFooter className="gap-2 pt-2">
             <Button

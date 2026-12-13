@@ -1363,9 +1363,18 @@ export function WhatsAppOutletPage() {
           defaultDate={getLocalTodayKey()}
           editingBooking={null}
           initialContact={bookingInitialContact}
+          autoSendWaOnCreate
+          outletWaConnected={activeOutletObj?.status === 'CONNECTED'}
+          waChatId={selectedChatId}
           onSaved={() => {
             void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
             void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+            if (selectedChatId) {
+              void queryClient.invalidateQueries({
+                queryKey: ['crm-wa-messages', selectedChatId],
+              })
+            }
+            void queryClient.invalidateQueries({ queryKey: ['crm-wa-chats'] })
           }}
         />
       )}

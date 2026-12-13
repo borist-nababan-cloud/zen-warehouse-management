@@ -34,6 +34,7 @@ export interface BookingNotificationChannelResult {
   status: 'SENT' | 'FAILED' | 'SKIPPED' | 'ALREADY_SENT'
   recipient: string | null
   error: string | null
+  provider?: 'OUTLET_WA_BRIDGE' | 'FONNTE' | 'N8N_WEBHOOK' | null
 }
 
 export interface SendBookingConfirmationResponse {
@@ -521,6 +522,7 @@ export const posBookingService = {
     options?: {
       channels?: Array<'WHATSAPP' | 'EMAIL'>
       forceResend?: boolean
+      preferredChatId?: string | null
     }
   ): Promise<SendBookingConfirmationResponse> {
     const { data, error } = await supabase.functions.invoke('send-booking-confirmation', {
@@ -528,6 +530,7 @@ export const posBookingService = {
         booking_id: bookingId,
         channels: options?.channels,
         force_resend: Boolean(options?.forceResend),
+        preferred_chat_id: options?.preferredChatId ?? undefined,
       },
     })
 
