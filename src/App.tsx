@@ -115,6 +115,7 @@ import { UserTestimonialsPage } from '@/pages/web/UserTestimonialsPage'
 import { NewsPromoPage } from '@/pages/web/NewsPromoPage'
 import { CrmInboxOutletPage } from '@/pages/crm/CrmInboxOutletPage'
 import { CrmInboxHoldingPage } from '@/pages/crm/CrmInboxHoldingPage'
+import { WhatsAppOutletPage } from '@/pages/crm/WhatsAppOutletPage'
 import { GuestRatingReportPage } from '@/pages/crm/GuestRatingReportPage'
 import { TrCategoryPage } from '@/pages/hrd/TrCategoryPage'
 import { TrVariablePage } from '@/pages/hrd/TrVariablePage'
@@ -1173,6 +1174,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[10, 8, 18]}>
                 <CrmInboxHoldingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/crm/whatsapp-outlet"
+            element={
+              <ProtectedRoute allowedRoles={[5, 6, 8, 13, 14, 19]} strictRoles>
+                <WhatsAppOutletPage />
               </ProtectedRoute>
             }
           />

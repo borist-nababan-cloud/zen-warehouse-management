@@ -2,7 +2,7 @@
 
 This document outlines the authoritative role-based access permissions for each menu item, group, and route in the **Zen Warehouse Management System (WHMS) & Backoffice** (`frontend\warehousemanagement`), synchronized with `src/components/layout/Sidebar.tsx` and `src/App.tsx`.
 
-*Last Updated: 11 Desember 2026*
+*Last Updated: 14 Desember 2026*
 
 ---
 
@@ -207,6 +207,7 @@ This document outlines the authoritative role-based access permissions for each 
 |:---|:---|:---:|:---:|:---:|:---|
 | **Inbox Outlet** | `/crm/inbox-outlet` | `MessageCircle`| **5, 6, 8, 13, 19** | `[5, 6, 8, 13, 19]` | Kotak masuk live chat khusus reservasi cabang (`category = 'RESERVASI'`). Role 5, 8, 13 memiliki hak multi-outlet (dropdown pemilihan cabang). Role 6 dan 19 terisolasi per `kode_outlet` kasir/resepsionis. Terhubung dengan alarm audio desktop kasir `tmrWebChat`, menampilkan badge **Pre-Booking** serta kartu ringkasan permintaan pra-konfirmasi (`get_booking_request_by_chat_room`) di atas kotak chat lengkap dengan tombol **Setujui & Posting ke POS Booking** dan **Tolak** khusus **Role 19** (baca-saja untuk role lain). Role 18 (Web Admin) dinonaktifkan dari modul ini. |
 | **Inbox (Holding)** | `/crm/inbox-holding` | `Headphones` | **10, 8, 18** | `[10, 8, 18]` | Meja layanan pesan bantuan pusat dan live chat customer service holding (`category = 'HOLDING'`). Mengabaikan obrolan reservasi cabang (`.neq('category', 'RESERVASI')`). |
+| **WhatsApp Outlet** | `/crm/whatsapp-outlet` | `PhoneCall` | **5, 6, 8, 13, 14, 19** *(Strict)* | `[5, 6, 8, 13, 14, 19]` (`strictRoles`) | Konsol WhatsApp resmi per cabang berbasis `whatsmeow` Go Bridge & Supabase Realtime (chat 1-on-1 tamu, gambar/dokumen maks. 5 MB pada bucket privat `crm-wa-media`, auto-lookup member `web_members` + Wellness Profile, quick replies SOP Zen, dan audit nama pengirim). **Role 19 (`reception`):** terkunci cabang sendiri, baca/balas, **Scan QR**, **Putuskan Koneksi**, & **Buat Booking** (`BookingFormDialog`). **Role 6 (`outlet_admin`):** terkunci cabang sendiri, baca/balas & tandai terbaca (tanpa Scan QR/Putus Koneksi/Buat Booking). **Role 14 (`role_14`):** terkunci cabang sendiri & **Baca-Saja**. **Role 5 & 13:** pemilih seluruh cabang aktif & **Baca-Saja**. **Role 8 (`SUPERUSER`):** pemilih seluruh cabang aktif, chat **Baca-Saja**, namun **diizinkan Putuskan Koneksi** cabang mana pun. Role 18 (`web_admin`) diblokir (`strictRoles`). |
 | **Guest Rating Report** | `/crm/guest-rating-report` | `Star` | **5, 8, 13, 14, 15, 18, 20** *(Strict)* | `[5, 8, 13, 14, 15, 18, 20]` (`strictRoles`) | Laporan penilaian tamu (`web_guest_rating_submissions`) melalui RPC `get_crm_guest_rating_report` berdasarkan **tanggal kunjungan (`tanggal`)** dengan filter `Dari Tanggal`–`Sampai Tanggal` + preset cepat, filter kategori rating (*Semua* / *Perlu Atensi < 3★* / *Baik ≥ 3★*), pencarian terapis/ruang/trans/catatan, 4 kartu ringkasan rata-rata skor (Total, Outlet, Terapis, Ruangan) + baris footer rata-rata, masking **"Anonim"** saat `as_anonim = true`, modal rincian 3 dimensi + foto terapis, serta pratinjau cetak standar **A4 Portrait** (`printReportA4`, termasuk catatan tamu & ringkasan rata-rata). **Role 14 & 15** terkunci ketat pada `kode_outlet` cabang sendiri (UI & server); **Role 5, 8, 13, 18, 20** dapat memilih semua outlet atau 1 outlet aktif. |
 
 ---
@@ -304,6 +305,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **Jual Customer (Issue Barang)** | — | — | — | — | — | — | ✅*(Strict)* | — | — | — | — | — | — | — | — | — | — |
 | **Lap. Jual & Kirim Customer** | — | — | — | — | ✅*(All)* | ✅*(Own)* | ✅*(Own)* | ✅*(All)* | — | — | ✅*(All)* | — | — | — | — | — | — |
 | **CRM Inbox Outlet** | — | — | — | — | ✅ | ✅ | — | ✅ | — | — | ✅ | — | — | — | — | ✅ | — |
+| **CRM WhatsApp Outlet** | — | — | — | — | ✅*(All, RO)* | ✅*(Own, Reply)* | — | ✅*(All, RO+Disc)* | — | — | ✅*(All, RO)* | ✅*(Own, RO)* | — | — | — | ✅*(Own, Full+QR)* | — |
 | **CRM Inbox Holding** | — | — | — | — | — | — | — | ✅ | ✅ | — | — | — | — | — | ✅ | — | — |
 | **Web Data CMS (Semua)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | ✅ | — | — |
 | **POS Dashboard (Live, Periodic, Master Target)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | — | — | — |

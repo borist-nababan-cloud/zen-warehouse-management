@@ -72,7 +72,8 @@ import {
   ArrowUpDown,
   TicketPlus,
   CalendarCheck,
-  Star
+  Star,
+  PhoneCall
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ROLE_LABELS, type RoleId } from '@/types/database'
@@ -499,6 +500,13 @@ const crmGroup: NavGroup = {
       path: '/crm/inbox-holding',
       icon: Headphones,
       roleIds: [10, 8, 18]
+    },
+    {
+      title: 'WhatsApp Outlet',
+      path: '/crm/whatsapp-outlet',
+      icon: PhoneCall,
+      roleIds: [5, 6, 8, 13, 14, 19],
+      strictRoles: true
     },
     {
       title: 'Guest Rating Report',

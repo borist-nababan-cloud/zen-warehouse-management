@@ -50,6 +50,15 @@ interface GuestDraft {
   guestNotes: string
 }
 
+export interface BookingInitialContact {
+  name?: string | null
+  phoneWa?: string | null
+  memberId?: string | null
+  memberCode?: string | null
+  memberVerified?: boolean
+  wellnessNotes?: PosBookingWellnessNotes | null
+}
+
 interface BookingFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -57,6 +66,7 @@ interface BookingFormDialogProps {
   nameOutlet: string
   defaultDate: string
   editingBooking: PosBookingRecord | null
+  initialContact?: BookingInitialContact | null
   onSaved: () => void
 }
 
@@ -105,6 +115,7 @@ export function BookingFormDialog({
   nameOutlet,
   defaultDate,
   editingBooking,
+  initialContact,
   onSaved,
 }: BookingFormDialogProps) {
   const [bookingDate, setBookingDate] = useState(defaultDate)
@@ -180,6 +191,43 @@ export function BookingFormDialog({
           : [createEmptyGuestDraft()]
 
       setGuests(mappedGuests)
+    } else if (initialContact) {
+      const preName = (initialContact.name || '').trim()
+      const prePhone = (initialContact.phoneWa || '').trim()
+      const preMemberId = initialContact.memberId || null
+      const preMemberInfo: PosBookingMemberInfo | null = preMemberId
+        ? {
+            id: preMemberId,
+            member_code: initialContact.memberCode ?? null,
+            full_name: preName || 'Member Zen',
+            phone_wa: prePhone || null,
+            phone_otentication: Boolean(initialContact.memberVerified),
+            email: null,
+            gender: null,
+            wellness_notes: initialContact.wellnessNotes || {},
+            send_bill_wa: true,
+            send_bill_email: true,
+          }
+        : null
+
+      setBookingDate(defaultDate)
+      setBookingTime('10:00')
+      setContactPhoneWa(prePhone)
+      setContactName(preName)
+      setContactMemberId(preMemberId)
+      setContactMemberInfo(preMemberInfo)
+      setContactLookupDone(Boolean(preMemberId))
+      setNotes('')
+      setGuests([
+        {
+          ...createEmptyGuestDraft(),
+          guestName: preName,
+          guestPhoneWa: prePhone,
+          memberId: preMemberId,
+          memberInfo: preMemberInfo,
+          memberLookupDone: Boolean(preMemberId),
+        },
+      ])
     } else {
       setBookingDate(defaultDate)
       setBookingTime('10:00')
@@ -191,7 +239,7 @@ export function BookingFormDialog({
       setNotes('')
       setGuests([createEmptyGuestDraft()])
     }
-  }, [open, editingBooking, defaultDate])
+  }, [open, editingBooking, initialContact, defaultDate])
 
   const handleSearchContactMember = async () => {
     const raw = contactPhoneWa.trim()
