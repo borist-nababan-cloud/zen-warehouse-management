@@ -326,10 +326,16 @@ export const crmWhatsappService = {
     }
   },
 
-  async connectSession(kodeOutlet: string) {
-    return invokeWaProxy<{ kode_outlet: string; status: CrmWaSessionStatus; message?: string }>({
+  async connectSession(kodeOutlet: string, force = false) {
+    return invokeWaProxy<{
+      kode_outlet: string
+      status: CrmWaSessionStatus
+      already_active?: boolean
+      message?: string
+    }>({
       action: 'connect',
       kode_outlet: kodeOutlet,
+      force,
     })
   },
 

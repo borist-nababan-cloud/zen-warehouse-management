@@ -32,13 +32,36 @@ export function WhatsAppQrDialog({
   const [loading, setLoading] = useState(false)
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
   const [qrExpiresAt, setQrExpiresAt] = useState<string | null>(null)
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [connectedSuccess, setConnectedSuccess] = useState(false)
+
   const completedRef = useRef(false)
+  const lastRawQrRef = useRef('')
+  const pairingInFlightRef = useRef(false)
+
+  // Stabilize parent callbacks & labels so parent re-renders never retrigger pairing
+  const onConnectedRef = useRef(onConnected)
+  const onOpenChangeRef = useRef(onOpenChange)
+  const nameOutletRef = useRef(nameOutlet)
+
+  useEffect(() => {
+    onConnectedRef.current = onConnected
+  }, [onConnected])
+
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange
+  }, [onOpenChange])
+
+  useEffect(() => {
+    nameOutletRef.current = nameOutlet
+  }, [nameOutlet])
 
   const renderQrString = useCallback(async (rawQr: string) => {
+    const trimmed = rawQr.trim()
+    if (!trimmed || trimmed === lastRawQrRef.current) return
     try {
-      const dataUrl = await QRCode.toDataURL(rawQr, {
+      const dataUrl = await QRCode.toDataURL(trimmed, {
         width: 280,
         margin: 2,
         color: {
@@ -46,6 +69,7 @@ export function WhatsAppQrDialog({
           light: '#FFFFFF',
         },
       })
+      lastRawQrRef.current = trimmed
       setQrDataUrl(dataUrl)
       setErrorMsg(null)
     } catch {
@@ -53,49 +77,88 @@ export function WhatsAppQrDialog({
     }
   }, [])
 
-  const fetchLatestQr = useCallback(async () => {
-    if (!kodeOutlet) return
-    try {
-      const qrRow = await crmWhatsappService.getSessionQr(kodeOutlet)
-      if (qrRow?.qr_code) {
-        setQrExpiresAt(qrRow.expires_at)
-        await renderQrString(qrRow.qr_code)
+  const fetchLatestQr = useCallback(
+    async (outlet: string) => {
+      if (!outlet) return
+      try {
+        const qrRow = await crmWhatsappService.getSessionQr(outlet)
+        if (qrRow?.qr_code) {
+          setQrExpiresAt(qrRow.expires_at)
+          await renderQrString(qrRow.qr_code)
+        }
+      } catch {
+        // ignore transient polling failure
       }
-    } catch {
-      // ignore transient polling failure
-    }
-  }, [kodeOutlet, renderQrString])
+    },
+    [renderQrString]
+  )
 
-  const startPairing = useCallback(async () => {
-    if (!kodeOutlet) return
-    setLoading(true)
-    setErrorMsg(null)
-    setQrDataUrl('')
-    setConnectedSuccess(false)
-    completedRef.current = false
-
-    try {
-      const res = await crmWhatsappService.connectSession(kodeOutlet)
-      if (res?.status === 'CONNECTED') {
-        completedRef.current = true
-        setConnectedSuccess(true)
-        toast.success(`WhatsApp cabang ${nameOutlet} sudah terhubung.`)
-        onConnected()
-        onOpenChange(false)
-        return
+  const startPairing = useCallback(
+    async (outlet: string, force = false) => {
+      if (!outlet || pairingInFlightRef.current) return
+      pairingInFlightRef.current = true
+      setLoading(true)
+      setErrorMsg(null)
+      if (force) {
+        lastRawQrRef.current = ''
+        setQrDataUrl('')
+        setQrExpiresAt(null)
       }
-      await fetchLatestQr()
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memulai sesi pairing WhatsApp.')
-    } finally {
-      setLoading(false)
-    }
-  }, [kodeOutlet, nameOutlet, fetchLatestQr, onConnected, onOpenChange])
+      setConnectedSuccess(false)
+      completedRef.current = false
 
+      try {
+        const res = await crmWhatsappService.connectSession(outlet, force)
+        if (res?.status === 'CONNECTED') {
+          completedRef.current = true
+          setConnectedSuccess(true)
+          toast.success(`WhatsApp cabang ${nameOutletRef.current} sudah terhubung.`)
+          onConnectedRef.current()
+          onOpenChangeRef.current(false)
+          return
+        }
+        await fetchLatestQr(outlet)
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memulai sesi pairing WhatsApp.')
+      } finally {
+        pairingInFlightRef.current = false
+        setLoading(false)
+      }
+    },
+    [fetchLatestQr]
+  )
+
+  // Countdown display for current QR validity window
   useEffect(() => {
-    if (!open || !kodeOutlet) return
+    if (!open || !qrExpiresAt || connectedSuccess) {
+      setRemainingSeconds(null)
+      return
+    }
 
-    void startPairing()
+    const updateRemaining = () => {
+      const diffSec = Math.max(0, Math.ceil((new Date(qrExpiresAt).getTime() - Date.now()) / 1000))
+      setRemainingSeconds(Number.isFinite(diffSec) ? diffSec : null)
+    }
+    updateRemaining()
+    const timer = setInterval(updateRemaining, 1000)
+    return () => clearInterval(timer)
+  }, [open, qrExpiresAt, connectedSuccess])
+
+  // Main lifecycle: runs strictly when modal opens or kodeOutlet changes
+  useEffect(() => {
+    if (!open || !kodeOutlet) {
+      lastRawQrRef.current = ''
+      setQrDataUrl('')
+      setQrExpiresAt(null)
+      setRemainingSeconds(null)
+      setErrorMsg(null)
+      setConnectedSuccess(false)
+      completedRef.current = false
+      pairingInFlightRef.current = false
+      return
+    }
+
+    void startPairing(kodeOutlet, false)
 
     const channel = supabase
       .channel(`crm_wa_qr_${kodeOutlet}`)
@@ -128,11 +191,12 @@ export function WhatsAppQrDialog({
           if (row?.status === 'CONNECTED' && !completedRef.current) {
             completedRef.current = true
             setConnectedSuccess(true)
-            toast.success(`WhatsApp cabang ${nameOutlet} berhasil terhubung!`)
-            onConnected()
-            setTimeout(() => onOpenChange(false), 700)
+            toast.success(`WhatsApp cabang ${nameOutletRef.current} berhasil terhubung!`)
+            onConnectedRef.current()
+            setTimeout(() => onOpenChangeRef.current(false), 700)
           } else if (row?.status === 'DISCONNECTED' && row.last_error) {
             setErrorMsg(row.last_error)
+            lastRawQrRef.current = ''
             setQrDataUrl('')
           }
         }
@@ -141,7 +205,7 @@ export function WhatsAppQrDialog({
 
     const pollTimer = setInterval(() => {
       if (!completedRef.current) {
-        void fetchLatestQr()
+        void fetchLatestQr(kodeOutlet)
       }
     }, 3000)
 
@@ -149,7 +213,7 @@ export function WhatsAppQrDialog({
       clearInterval(pollTimer)
       void supabase.removeChannel(channel)
     }
-  }, [open, kodeOutlet, nameOutlet, startPairing, fetchLatestQr, renderQrString, onConnected, onOpenChange])
+  }, [open, kodeOutlet, startPairing, fetchLatestQr, renderQrString])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -188,7 +252,7 @@ export function WhatsAppQrDialog({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => void startPairing()}
+                  onClick={() => void startPairing(kodeOutlet, true)}
                   className="bg-[#889D35] hover:bg-[#6E8027] text-white"
                 >
                   <RefreshCw className="h-4 w-4 mr-1.5" />
@@ -205,9 +269,11 @@ export function WhatsAppQrDialog({
                   />
                 </div>
                 <p className="text-[11px] text-[#6E6D61] dark:text-[#A6A095]">
-                  {qrExpiresAt
-                    ? 'Kode QR otomatis diperbarui bila belum dipindai.'
-                    : 'Pindai segera menggunakan HP WhatsApp resmi cabang.'}
+                  {remainingSeconds !== null && remainingSeconds > 0
+                    ? `Berlaku ${remainingSeconds} detik (otomatis diperbarui bila habis).`
+                    : qrExpiresAt
+                      ? 'Kode QR otomatis diperbarui bila belum dipindai.'
+                      : 'Pindai segera menggunakan HP WhatsApp resmi cabang.'}
                 </p>
               </div>
             ) : (
@@ -236,7 +302,7 @@ export function WhatsAppQrDialog({
           <Button
             type="button"
             variant="outline"
-            onClick={() => void startPairing()}
+            onClick={() => void startPairing(kodeOutlet, true)}
             disabled={loading || connectedSuccess}
             className="border-[#D2C0A7] dark:border-[#38382E]"
           >

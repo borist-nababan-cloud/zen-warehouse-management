@@ -623,6 +623,10 @@ export function WhatsAppOutletPage() {
 
   const localTzLabel = useMemo(() => getLocalTimezoneLabel(), [])
 
+  const handleQrConnected = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
+  }, [queryClient])
+
   const connectedOutletCount = useMemo(
     () => outlets.filter((o) => o.status === 'CONNECTED').length,
     [outlets]
@@ -1285,9 +1289,7 @@ export function WhatsAppOutletPage() {
           onOpenChange={setQrDialogOpen}
           kodeOutlet={selectedOutlet}
           nameOutlet={activeOutletObj?.name_outlet || selectedOutlet}
-          onConnected={() => {
-            void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
-          }}
+          onConnected={handleQrConnected}
         />
       )}
 
