@@ -4,6 +4,7 @@ import { addDays, format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import {
   AlertCircle,
+  BellRing,
   CalendarCheck,
   CheckCircle2,
   Clock,
@@ -52,6 +53,7 @@ import type { MasterOutlet } from '@/types/database'
 import { BookingFormDialog } from './BookingFormDialog'
 import { BookingNotificationStatusBar } from './BookingNotificationStatusBar'
 import { BookingPreConfirmPanel } from './BookingPreConfirmPanel'
+import { BookingReminderDialog } from './BookingReminderDialog'
 import { TherapistFastSearch } from './TherapistFastSearch'
 
 const MULTI_OUTLET_ROLES = [5, 8, 13, 16, 20]
@@ -113,6 +115,7 @@ export function BookingPage() {
   // Form Tambah / Ubah Booking
   const [formOpen, setFormOpen] = useState(false)
   const [editingBooking, setEditingBooking] = useState<PosBookingRecord | null>(null)
+  const [reminderBooking, setReminderBooking] = useState<PosBookingRecord | null>(null)
 
   // Modal Assign Cepat Terapis
   const [assignGuestTarget, setAssignGuestTarget] = useState<{
@@ -652,6 +655,27 @@ export function BookingPage() {
                               Member {booking.contact_member_code}
                             </Badge>
                           )}
+                          {(booking.notif_reminder_wa_count ?? 0) > 0 && (
+                            <Badge
+                              variant="outline"
+                              title={
+                                booking.notif_reminder_wa_last_sent_at
+                                  ? `Terakhir dikirim ${format(
+                                      new Date(booking.notif_reminder_wa_last_sent_at),
+                                      'dd MMM yyyy HH:mm',
+                                      { locale: idLocale }
+                                    )}`
+                                  : 'Pengingat WhatsApp terkirim'
+                              }
+                              className="bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-900/40 dark:text-sky-200 dark:border-sky-700 text-[11px]"
+                            >
+                              <BellRing className="h-3 w-3 mr-1" />
+                              Reminder WA {booking.notif_reminder_wa_count}x
+                              {booking.notif_reminder_wa_last_sent_at
+                                ? ` (${format(new Date(booking.notif_reminder_wa_last_sent_at), 'HH:mm')})`
+                                : ''}
+                            </Badge>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -702,6 +726,24 @@ export function BookingPage() {
                       {/* Aksi Resepsionis (Role 19 ONLY) */}
                       {serverCanManage && (
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {booking.status === 'CONFIRMED' && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!booking.contact_phone_wa?.trim()}
+                              title={
+                                booking.contact_phone_wa?.trim()
+                                  ? 'Kirim pengingat WhatsApp ke pemesan utama'
+                                  : 'Nomor WhatsApp pemesan kosong'
+                              }
+                              onClick={() => setReminderBooking(booking)}
+                              className="h-8 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-300 dark:border-emerald-700 dark:hover:bg-emerald-950/40"
+                            >
+                              <BellRing className="h-3.5 w-3.5 mr-1" />
+                              Reminder WA
+                            </Button>
+                          )}
                           {!isLockedStatus && (
                             <Button
                               type="button"
@@ -887,9 +929,32 @@ export function BookingPage() {
           nameOutlet={data?.name_outlet || effectiveOutlet}
           defaultDate={selectedDate}
           editingBooking={editingBooking}
+          outletWaConnected={Boolean(data?.outlet_wa_connected)}
           onSaved={() => {
             void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
             void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+          }}
+        />
+      )}
+
+      {/* Modal Reminder WhatsApp Outlet (khusus Role 19) */}
+      {serverCanManage && (
+        <BookingReminderDialog
+          open={Boolean(reminderBooking)}
+          onOpenChange={(v) => {
+            if (!v) setReminderBooking(null)
+          }}
+          booking={reminderBooking}
+          nameOutlet={data?.name_outlet || effectiveOutlet || ''}
+          outletAddress={data?.outlet_address}
+          outletCity={data?.outlet_city}
+          outletProvince={data?.outlet_province}
+          outletWaConnected={Boolean(data?.outlet_wa_connected)}
+          outletWaPhone={data?.outlet_wa_phone}
+          onSent={() => {
+            void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
+            void queryClient.invalidateQueries({ queryKey: ['crm-wa-chats'] })
+            void queryClient.invalidateQueries({ queryKey: ['crm-wa-messages'] })
           }}
         />
       )}

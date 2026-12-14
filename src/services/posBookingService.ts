@@ -30,6 +30,8 @@ export interface PosBookingRequestGuest {
 
 export type PosBookingNotifStatus = 'SENT' | 'FAILED' | 'SKIPPED' | null
 
+export type BookingReminderPreset = 'SCHEDULE' | 'ONE_HOUR' | 'LATE'
+
 export interface BookingNotificationChannelResult {
   status: 'SENT' | 'FAILED' | 'SKIPPED' | 'ALREADY_SENT'
   recipient: string | null
@@ -151,6 +153,10 @@ export interface PosBookingRecord {
   notif_email_status?: PosBookingNotifStatus
   notif_email_error?: string | null
   notif_email_sent_at?: string | null
+  notif_reminder_wa_count?: number
+  notif_reminder_wa_last_sent_at?: string | null
+  notif_reminder_wa_last_status?: PosBookingNotifStatus
+  notif_reminder_wa_last_error?: string | null
   guests: PosBookingGuest[]
 }
 
@@ -173,6 +179,13 @@ export interface PosBookingListResponse {
   today_wib: string
   is_outlet_locked: boolean
   can_manage_booking: boolean
+  outlet_wa_connected?: boolean
+  outlet_wa_status?: string | null
+  outlet_wa_phone?: string | null
+  outlet_address?: string | null
+  outlet_city?: string | null
+  outlet_province?: string | null
+  outlet_contact?: string | null
   summary: PosBookingSummary
   bookings: PosBookingRecord[]
 }
@@ -550,6 +563,44 @@ export const posBookingService = {
 
     if (!data || typeof data !== 'object') {
       throw new Error('Respons server notifikasi booking tidak valid.')
+    }
+
+    return data as SendBookingConfirmationResponse
+  },
+
+  async sendBookingReminder(
+    bookingId: string,
+    options: {
+      preset: BookingReminderPreset
+      customMessage: string
+    }
+  ): Promise<SendBookingConfirmationResponse> {
+    const { data, error } = await supabase.functions.invoke('send-booking-confirmation', {
+      body: {
+        booking_id: bookingId,
+        notification_type: 'REMINDER',
+        channels: ['WHATSAPP'],
+        reminder_preset: options.preset,
+        custom_message: options.customMessage,
+      },
+    })
+
+    if (error) {
+      let msg = error.message || 'Gagal mengirim pengingat WhatsApp.'
+      const ctx = (error as { context?: Response }).context
+      if (ctx && typeof ctx.json === 'function') {
+        try {
+          const parsed = (await ctx.json()) as { error?: string }
+          if (parsed?.error) msg = parsed.error
+        } catch {
+          // ignore JSON parse failure on error context
+        }
+      }
+      throw new Error(msg)
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw new Error('Respons server pengingat booking tidak valid.')
     }
 
     return data as SendBookingConfirmationResponse
