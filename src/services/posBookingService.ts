@@ -30,7 +30,7 @@ export interface PosBookingRequestGuest {
 
 export type PosBookingNotifStatus = 'SENT' | 'FAILED' | 'SKIPPED' | null
 
-export type BookingReminderPreset = 'SCHEDULE' | 'ONE_HOUR' | 'LATE'
+export type BookingReminderPreset = 'ONE_HOUR' | 'FIFTEEN_MINUTES' | 'LATE'
 
 export interface BookingNotificationChannelResult {
   status: 'SENT' | 'FAILED' | 'SKIPPED' | 'ALREADY_SENT'

@@ -49,8 +49,8 @@ interface BookingReminderDialogProps {
 const COOLDOWN_MINUTES = 15
 
 const PRESET_OPTIONS: Array<{ value: BookingReminderPreset; label: string }> = [
-  { value: 'SCHEDULE', label: 'Pengingat Jadwal / H-1' },
   { value: 'ONE_HOUR', label: '1 Jam Lagi' },
+  { value: 'FIFTEEN_MINUTES', label: '15 Menit Lagi' },
   { value: 'LATE', label: 'Follow-up Keterlambatan' },
 ]
 
@@ -116,12 +116,12 @@ function buildReminderTemplate(
           .join('\n')
       : `1. ${guestName} — ${guestCount} Tamu`
 
-  if (preset === 'ONE_HOUR') {
+  if (preset === 'FIFTEEN_MINUTES') {
     const lines = [
       '*ZEN FAMILY SPA & REFLEXOLOGY*',
-      '*Pengingat Kedatangan (1 Jam Lagi)*',
+      '*Pengingat Kedatangan (15 Menit Lagi)*',
       '',
-      `Halo *${guestName}*, kami mengingatkan bahwa jadwal reservasi Anda di *${cleanOutlet}* akan dimulai sekitar 1 jam lagi:`,
+      `Halo *${guestName}*, sesi reservasi Anda di *${cleanOutlet}* akan segera dimulai sekitar 15 menit lagi:`,
       '',
       `*No. Booking :* ${booking.booking_number}`,
       `*Waktu :* ${dateLabel}, pukul ${timeLabel} ${tzLabel}`,
@@ -131,7 +131,7 @@ function buildReminderTemplate(
     if (addressTrimmed) lines.push(`*Alamat :* ${addressTrimmed}`)
     lines.push(
       '',
-      'Mohon hadir 10–15 menit sebelum jadwal agar persiapan sesi Anda berjalan nyaman. Balas pesan ini jika ada kendala perjalanan.'
+      'Ruang perawatan sedang kami siapkan. Mohon balas pesan ini apabila Anda mengalami keterlambatan di perjalanan.'
     )
     return lines.join('\n')
   }
@@ -153,20 +153,19 @@ function buildReminderTemplate(
 
   const lines = [
     '*ZEN FAMILY SPA & REFLEXOLOGY*',
-    '*Pengingat Jadwal Reservasi*',
+    '*Pengingat Kedatangan (1 Jam Lagi)*',
     '',
-    `Halo *${guestName}*, kami mengingatkan kembali jadwal reservasi Anda di *${cleanOutlet}*:`,
+    `Halo *${guestName}*, kami mengingatkan bahwa jadwal reservasi Anda di *${cleanOutlet}* akan dimulai sekitar 1 jam lagi:`,
     '',
     `*No. Booking :* ${booking.booking_number}`,
-    `*Tanggal :* ${dateLabel}`,
-    `*Jam Kedatangan :* ${timeLabel} ${tzLabel}`,
+    `*Waktu :* ${dateLabel}, pukul ${timeLabel} ${tzLabel}`,
     `*Jumlah Tamu :* ${guestCount} Orang`,
     guestLines,
   ]
   if (addressTrimmed) lines.push(`*Alamat :* ${addressTrimmed}`)
   lines.push(
     '',
-    'Mohon hadir 10–15 menit sebelum jadwal. Jika ingin konfirmasi ulang atau mengubah jadwal, silakan balas langsung pesan WhatsApp ini.'
+    'Mohon hadir 10–15 menit sebelum jadwal agar persiapan sesi Anda berjalan nyaman. Balas pesan ini jika ada kendala perjalanan.'
   )
   return lines.join('\n')
 }
@@ -184,7 +183,7 @@ export function BookingReminderDialog({
   onSent,
 }: BookingReminderDialogProps) {
   const navigate = useNavigate()
-  const [preset, setPreset] = useState<BookingReminderPreset>('SCHEDULE')
+  const [preset, setPreset] = useState<BookingReminderPreset>('ONE_HOUR')
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -197,8 +196,8 @@ export function BookingReminderDialog({
   useEffect(() => {
     if (!open || !booking) return
     setNowMs(Date.now())
-    setPreset('SCHEDULE')
-    setMessage(buildReminderTemplate('SCHEDULE', booking, nameOutlet, outletAddress, tzLabel))
+    setPreset('ONE_HOUR')
+    setMessage(buildReminderTemplate('ONE_HOUR', booking, nameOutlet, outletAddress, tzLabel))
   }, [open, booking, nameOutlet, outletAddress, tzLabel])
 
   useEffect(() => {
