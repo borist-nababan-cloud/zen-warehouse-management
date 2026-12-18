@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getGoodsReceiptById } from '@/services/goodsReceiptService'
+import { getUsersFullNameMap } from '@/services/authService'
+import { useAuthUser } from '@/hooks/useAuth'
 import { GoodsReceipt } from '@/types/database'
 import { format } from 'date-fns'
 
 export function GoodsReceiptPrintPage() {
     const { id } = useParams()
+    const { user: currentUser } = useAuthUser()
     const [gr, setGr] = useState<GoodsReceipt | null>(null)
+    const [receiverFullName, setReceiverFullName] = useState<string>('')
     const [loading, setLoading] = useState(true)
 
     useEffect(() => {
@@ -19,6 +23,9 @@ export function GoodsReceiptPrintPage() {
         setLoading(true)
         const res = await getGoodsReceiptById(grId)
         if (res.data) {
+            const nameMap = await getUsersFullNameMap([res.data.received_by])
+            const resolvedName = res.data.received_by ? (nameMap[res.data.received_by] || '') : ''
+            setReceiverFullName(resolvedName)
             setGr(res.data)
             // Optional: Auto-print when loaded
             setTimeout(() => {
@@ -27,6 +34,8 @@ export function GoodsReceiptPrintPage() {
         }
         setLoading(false)
     }
+
+    const preparedByName = receiverFullName || currentUser?.full_name?.trim() || ''
 
     if (loading) return <div className="p-8 text-center">Loading Print View...</div>
     if (!gr) return <div className="p-8 text-center text-red-500">Goods Receipt not found</div>
@@ -143,19 +152,21 @@ export function GoodsReceiptPrintPage() {
                 {/* Signature Section */}
                 <div className="grid grid-cols-3 gap-6 mt-16 page-break-inside-avoid">
                     <div className="text-center">
-                        <p className="text-xs font-bold text-gray-500 uppercase mb-12">Staff Procurement</p>
-                        <div className="border-t border-black w-3/4 mx-auto mb-2"></div>
-                        <p className="text-xs text-gray-600">Prepared By</p>
+                        <p className="text-xs font-bold text-gray-500 uppercase mb-16">Prepared By</p>
+                        <div className="border-t border-black w-3/4 mx-auto"></div>
+                        <p className="text-xs mt-1.5 text-gray-800 font-medium">
+                            {preparedByName ? `( ${preparedByName} )` : '( ........................ )'}
+                        </p>
                     </div>
                     <div className="text-center">
-                        <p className="text-xs font-bold text-gray-500 uppercase mb-12">Admin Holding</p>
-                        <div className="border-t border-black w-3/4 mx-auto mb-2"></div>
-                        <p className="text-xs text-gray-600">Verified By</p>
+                        <p className="text-xs font-bold text-gray-500 uppercase mb-16">Verified By</p>
+                        <div className="border-t border-black w-3/4 mx-auto"></div>
+                        <p className="text-xs mt-1.5 text-gray-800">( ........................ )</p>
                     </div>
                     <div className="text-center">
-                        <p className="text-xs font-bold text-gray-500 uppercase mb-12">Manager</p>
-                        <div className="border-t border-black w-3/4 mx-auto mb-2"></div>
-                        <p className="text-xs text-gray-600">Approved By</p>
+                        <p className="text-xs font-bold text-gray-500 uppercase mb-16">Approved By</p>
+                        <div className="border-t border-black w-3/4 mx-auto"></div>
+                        <p className="text-xs mt-1.5 text-gray-800">( ........................ )</p>
                     </div>
                 </div>
 

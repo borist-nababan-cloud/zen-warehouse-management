@@ -54,6 +54,16 @@ export default function StoListPage() {
         }
     }
 
+    const getRecipientStatusColor = (status: string) => {
+        switch (status) {
+            case 'COMPLETED': return 'bg-green-100 text-green-800 border-green-200 dark:bg-green-950/40 dark:text-green-300'
+            case 'ACCEPTED': return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300'
+            case 'PENDING': return 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300'
+            case 'REJECTED': return 'bg-red-100 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300'
+            default: return 'bg-gray-100 text-gray-800 border-gray-200'
+        }
+    }
+
     return (
         <DashboardLayout>
             <div className="p-6 space-y-6">
@@ -137,9 +147,19 @@ export default function StoListPage() {
                                                 </Badge>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant="outline">
-                                                    {sto.recipient_status}
-                                                </Badge>
+                                                <div className="space-y-1">
+                                                    <Badge variant="outline" className={getRecipientStatusColor(sto.recipient_status)}>
+                                                        {sto.recipient_status}
+                                                    </Badge>
+                                                    {sto.recipient_status === 'REJECTED' && sto.rejection_reason && (
+                                                        <p
+                                                            className="text-[11px] text-red-700 dark:text-red-400 max-w-[220px] truncate"
+                                                            title={sto.rejection_reason}
+                                                        >
+                                                            {sto.rejection_reason}
+                                                        </p>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell className="text-right font-medium">
                                                 {formatCurrency(sto.grand_total || sto.total_items_price)}

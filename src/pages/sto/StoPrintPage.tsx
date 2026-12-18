@@ -2,12 +2,17 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { stoService } from '@/services/stoService'
-import { StoOrder } from '@/types/database'
+import { getUsersFullNameMap } from '@/services/authService'
+import { useAuthUser } from '@/hooks/useAuth'
+import { StoOrder, StoReceipt, StoShipment } from '@/types/database'
 import { format } from 'date-fns'
 
 export function StoPrintPage() {
     const { id } = useParams()
+    const { user: currentUser } = useAuthUser()
     const [sto, setSto] = useState<StoOrder | null>(null)
+    const [issuerFullName, setIssuerFullName] = useState<string>('')
+    const [receiverFullName, setReceiverFullName] = useState<string>('')
     const [loading, setLoading] = useState(true)
 
     useEffect(() => {
@@ -21,6 +26,19 @@ export function StoPrintPage() {
         try {
             const res = await stoService.getStoDetail(stoId)
             if (res) {
+                const shipments = [...((res.sto_shipments || []) as StoShipment[])].sort(
+                    (a, b) => new Date(b.shipped_at || 0).getTime() - new Date(a.shipped_at || 0).getTime()
+                )
+                const receipts = [...((res.sto_receipts || []) as StoReceipt[])].sort(
+                    (a, b) => new Date(b.received_at || 0).getTime() - new Date(a.received_at || 0).getTime()
+                )
+                const issuerId = shipments[0]?.shipped_by || res.created_by
+                const receiverId = receipts[0]?.received_by || null
+
+                const nameMap = await getUsersFullNameMap([issuerId, receiverId])
+                setIssuerFullName(issuerId ? (nameMap[issuerId] || '') : '')
+                setReceiverFullName(receiverId ? (nameMap[receiverId] || '') : '')
+
                 setSto(res)
                 // Optional: Auto-print when loaded
                 setTimeout(() => {
@@ -32,6 +50,8 @@ export function StoPrintPage() {
         }
         setLoading(false)
     }
+
+    const issuedByName = issuerFullName || currentUser?.full_name?.trim() || ''
 
     if (loading) return <div className="p-8 text-center">Loading Print View...</div>
     if (!sto) return <div className="p-8 text-center text-red-500">Stock Transfer Order not found</div>
@@ -152,17 +172,23 @@ export function StoPrintPage() {
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-20">Authorized By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( Management )</p>
+                        <p className="text-sm mt-1">( ........................ )</p>
                     </div>
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-20">Issued By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( {sto.from_master_outlet?.name_outlet} )</p>
+                        <p className="text-sm mt-1">
+                            {issuedByName ? `( ${issuedByName} )` : '( ........................ )'}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">{sto.from_master_outlet?.name_outlet}</p>
                     </div>
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-20">Received By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( {sto.to_master_outlet?.name_outlet} )</p>
+                        <p className="text-sm mt-1">
+                            {receiverFullName ? `( ${receiverFullName} )` : '( ........................ )'}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">{sto.to_master_outlet?.name_outlet}</p>
                     </div>
                 </div>
 

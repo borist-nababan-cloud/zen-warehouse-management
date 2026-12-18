@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuthUser } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/button'
@@ -13,9 +13,11 @@ import {
   Headphones,
   ExternalLink,
   Sparkles,
-  Clock
+  Clock,
+  X
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { buildZenSopQuickReplies, type CrmOutletContext } from '@/utils/crmQuickReplies'
 
 export interface ChatRoom {
   id: string
@@ -55,14 +57,6 @@ interface CrmChatBoxProps {
   topBanner?: React.ReactNode
 }
 
-const QUICK_REPLIES = [
-  'Halo Kak! Selamat datang di Zen Family Spa. Ada yang bisa kami bantu?',
-  'Slot perawatan untuk jam tersebut masih tersedia Kak. Berapa orang yang akan hadir?',
-  'Baik Kak, reservasi Anda telah kami catat di cabang kami. Ditunggu kedatangannya ya Kak!',
-  'Untuk informasi tarif dan paket lengkap perawatan, apakah kami bisa bantu jelaskan Kak?',
-  'Terima kasih telah menghubungi Zen Family Spa. Semoga hari Anda menyenangkan!'
-]
-
 export function CrmChatBox({
   room,
   staffRoleType,
@@ -75,7 +69,42 @@ export function CrmChatBox({
   const [inputText, setInputText] = useState('')
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [showQuickReplies, setShowQuickReplies] = useState(false)
+  const [roomOutlet, setRoomOutlet] = useState<CrmOutletContext | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let isMounted = true
+    if (room.kode_outlet && user?.kode_outlet === room.kode_outlet && user?.outlet) {
+      setRoomOutlet(user.outlet)
+      return
+    }
+
+    if (!room.kode_outlet) {
+      setRoomOutlet(null)
+      return
+    }
+
+    supabase
+      .from('master_outlet')
+      .select('kode_outlet, name_outlet, alamat, city, location')
+      .eq('kode_outlet', room.kode_outlet)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (isMounted) {
+          setRoomOutlet((data as CrmOutletContext | null) || null)
+        }
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [room.kode_outlet, user?.kode_outlet, user?.outlet])
+
+  const quickReplies = useMemo(
+    () => buildZenSopQuickReplies(roomOutlet),
+    [roomOutlet]
+  )
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -348,46 +377,78 @@ export function CrmChatBox({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Quick Replies Tray */}
-      <div className="px-4 py-2 bg-[#F3EFEA] dark:bg-[#20201a] border-t border-[#D2C0A7]/30 dark:border-[#38382E] flex items-center gap-2 overflow-x-auto text-xs scrollbar-thin">
-        <Sparkles className="w-3.5 h-3.5 text-[#889D35] shrink-0" />
-        <span className="text-[11px] font-medium text-[#7A7A6E] shrink-0">Template Cepat:</span>
-        {QUICK_REPLIES.map((reply, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => handleSendMessage(reply)}
-            className="px-2.5 py-1 rounded-full bg-white dark:bg-[#2a2922] text-[#3C3C32] dark:text-[#EBE6DF] border border-[#D2C0A7]/40 hover:border-[#889D35] hover:text-[#889D35] transition-colors shrink-0 text-[11px]"
-          >
-            {reply.length > 32 ? reply.slice(0, 32) + '...' : reply}
-          </button>
-        ))}
-      </div>
+      {/* Chat Input Bar & Quick Replies Popover */}
+      <div className="p-3 bg-white dark:bg-[#1f1f1a] border-t border-[#D2C0A7]/30 dark:border-[#38382E] space-y-2">
+        {showQuickReplies && (
+          <div className="rounded-xl border border-[#D2C0A7] dark:border-[#38382E] bg-[#F8F5F1] dark:bg-[#191914] p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
+              <span>Balasan Cepat SOP Zen</span>
+              <button
+                type="button"
+                onClick={() => setShowQuickReplies(false)}
+                className="text-[#6E6D61] hover:text-[#3C3C32] dark:text-[#A6A095] dark:hover:text-[#EBE6DF]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+              {quickReplies.map((qr) => (
+                <button
+                  key={qr.label}
+                  type="button"
+                  onClick={() => {
+                    setInputText(qr.text)
+                    setShowQuickReplies(false)
+                  }}
+                  className="rounded-lg border border-[#D2C0A7]/70 dark:border-[#38382E] bg-white dark:bg-[#22221B] px-2.5 py-1.5 text-left text-xs hover:border-[#889D35] transition-colors"
+                >
+                  <p className="font-semibold text-[#5E6D24] dark:text-[#9BB33B]">
+                    {qr.label}
+                  </p>
+                  <p className="truncate text-[11px] text-[#3C3C32]/75 dark:text-[#EBE6DF]/75">
+                    {qr.text}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-      {/* Chat Input Bar */}
-      <div className="p-3 bg-white dark:bg-[#1f1f1a] border-t border-[#D2C0A7]/30 dark:border-[#38382E] flex items-center gap-2">
-        <textarea
-          rows={1}
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              handleSendMessage()
-            }
-          }}
-          placeholder="Ketik balasan untuk tamu... (Enter untuk kirim)"
-          className="flex-1 resize-none bg-[#F8F5F1] dark:bg-[#25251e] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-lg px-3.5 py-2 text-sm text-[#3C3C32] dark:text-[#EBE6DF] placeholder:text-[#A6A095] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
-        />
-        <Button
-          type="button"
-          onClick={() => handleSendMessage()}
-          disabled={!inputText.trim() || sending}
-          className="bg-[#889D35] hover:bg-[#72852b] text-white px-4 h-10 shrink-0"
-        >
-          <Send className="w-4 h-4 mr-1.5" />
-          Kirim
-        </Button>
+        <div className="flex items-end gap-2">
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            title="Balasan Cepat SOP Zen"
+            onClick={() => setShowQuickReplies((v) => !v)}
+            disabled={sending}
+            className="shrink-0 border-[#D2C0A7] dark:border-[#38382E] h-10 w-10"
+          >
+            <Sparkles className="h-4 w-4 text-[#889D35]" />
+          </Button>
+          <textarea
+            rows={inputText.includes('\n') ? 4 : 1}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                handleSendMessage()
+              }
+            }}
+            placeholder="Ketik balasan untuk tamu... (Enter untuk kirim, Shift+Enter baris baru)"
+            className="flex-1 min-h-[40px] max-h-44 overflow-y-auto resize-none bg-[#F8F5F1] dark:bg-[#25251e] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-lg px-3.5 py-2 text-sm text-[#3C3C32] dark:text-[#EBE6DF] placeholder:text-[#A6A095] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
+          />
+          <Button
+            type="button"
+            onClick={() => handleSendMessage()}
+            disabled={!inputText.trim() || sending}
+            className="bg-[#889D35] hover:bg-[#72852b] text-white px-4 h-10 shrink-0"
+          >
+            <Send className="w-4 h-4 mr-1.5" />
+            Kirim
+          </Button>
+        </div>
       </div>
     </div>
   )

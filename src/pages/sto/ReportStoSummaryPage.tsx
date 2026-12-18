@@ -40,6 +40,21 @@ function csvCell(val: string | number | null | undefined): string {
     return `"${s.replace(/"/g, '""')}"`
 }
 
+function getRecipientStatusBadgeClass(status?: string | null): string {
+    switch (status) {
+        case 'REJECTED':
+            return 'bg-red-100 text-red-700 border border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800'
+        case 'PENDING':
+            return 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+        case 'ACCEPTED':
+            return 'bg-blue-100 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800'
+        case 'COMPLETED':
+            return 'bg-zen-matcha/20 text-zen-moss border border-zen-matcha/30 dark:bg-zen-matcha/20 dark:text-zen-matcha dark:border-zen-matcha/40'
+        default:
+            return 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+    }
+}
+
 export function ReportStoSummaryPage() {
     const { user } = useAuthUser()
     const [data, setData] = useState<StoSummaryReportItem[]>([])
@@ -448,7 +463,10 @@ export function ReportStoSummaryPage() {
                                         const hasAnyPhoto = totalPhotoCount > 0
 
                                         return (
-                                            <TableRow key={`${item.id}-${idx}`}>
+                                            <TableRow
+                                                key={`${item.id}-${idx}`}
+                                                className={item.recipient_status === 'REJECTED' ? 'bg-red-50/40 dark:bg-red-950/15 hover:bg-red-50/70 dark:hover:bg-red-950/25' : undefined}
+                                            >
                                                 <TableCell className="whitespace-nowrap font-mono text-xs">{format(new Date(item.order_date), 'dd/MM/yyyy')}</TableCell>
                                                 <TableCell className="font-medium font-mono text-xs">{item.document_number}</TableCell>
                                                 <TableCell>
@@ -468,7 +486,7 @@ export function ReportStoSummaryPage() {
                                                     </span>
                                                 </TableCell>
                                                 <TableCell>
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zen-matcha/20 text-zen-moss">
+                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${getRecipientStatusBadgeClass(item.recipient_status)}`}>
                                                         {item.recipient_status}
                                                     </span>
                                                 </TableCell>

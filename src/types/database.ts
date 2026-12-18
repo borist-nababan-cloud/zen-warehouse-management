@@ -575,6 +575,13 @@ export interface StoOrder {
   grand_total: number
   sto_request_id?: string | null
   request_number?: string | null
+  rejection_reason?: string | null
+  rejected_by?: string | null
+  rejected_at?: string | null
+  rejection_stage?: 'APPROVAL' | 'RECEIPT' | null
+  rejection_image_url?: string | null
+  rejection_image_url_2?: string | null
+  rejection_image_url_3?: string | null
   created_at: string
   created_by: string
   // Joins

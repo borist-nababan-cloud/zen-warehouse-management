@@ -17,8 +17,9 @@ import {
   onAuthStateChange,
   getStoredUserRole,
   updatePassword,
+  updateOwnFullName,
 } from '@/services/authService'
-import { ROLE_MENU_PERMISSIONS, type LoginFormData, type RoleId } from '@/types/database'
+import { ROLE_MENU_PERMISSIONS, type AuthUser, type LoginFormData, type RoleId } from '@/types/database'
 
 // Query keys for cache management
 export const authQueryKeys = {
@@ -141,6 +142,33 @@ export function useSignOut() {
 export function useUpdatePassword() {
   return useMutation({
     mutationFn: (password: string) => updatePassword(password),
+  })
+}
+
+/**
+ * Hook for updating the current user's full_name
+ */
+export function useUpdateFullName() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (fullName: string) => updateOwnFullName(fullName),
+    onSuccess: (result) => {
+      if (result.isSuccess && result.data?.full_name) {
+        const nextName = result.data.full_name
+        queryClient.setQueryData<AuthUser | null>(authQueryKeys.user, (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            full_name: nextName,
+            profile: prev.profile
+              ? { ...prev.profile, full_name: nextName }
+              : prev.profile,
+          }
+        })
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.user })
+      }
+    },
   })
 }
 

@@ -55,12 +55,12 @@ import { useAuthUser } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
 import { BookingFormDialog, type BookingInitialContact } from '@/pages/pos/BookingFormDialog'
 import { WhatsAppQrDialog } from './WhatsAppQrDialog'
+import { buildZenSopQuickReplies } from '@/utils/crmQuickReplies'
 import {
   crmWhatsappService,
   type CrmWaChatFilter,
   type CrmWaChatItem,
   type CrmWaMessage,
-  type CrmWaSessionOverview,
   type CrmWaSessionStatus,
 } from '@/services/crmWhatsappService'
 
@@ -185,15 +185,6 @@ function formatFileSize(bytes: number | null | undefined): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function extractMapsLink(outlet: CrmWaSessionOverview | null): string {
-  if (!outlet) return ''
-  const loc = outlet.location as { lat?: number; lng?: number } | null
-  if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number') {
-    return `https://maps.google.com/?q=${loc.lat},${loc.lng}`
-  }
-  return ''
 }
 
 function isSlaDelayed(chat: CrmWaChatItem, nowMs: number): boolean {
@@ -582,32 +573,10 @@ export function WhatsAppOutletPage() {
     }
   }
 
-  const quickReplies = useMemo(() => {
-    const branchName = activeOutletObj?.name_outlet || 'Zen Family Spa'
-    const branchAddress = [activeOutletObj?.alamat, activeOutletObj?.city]
-      .filter(Boolean)
-      .join(', ')
-    const mapsUrl = extractMapsLink(activeOutletObj)
-
-    return [
-      {
-        label: 'Salam Pembuka Zen',
-        text: `Halo Kak, selamat datang di ${branchName}. Ada yang bisa kami bantu untuk informasi perawatan atau reservasi hari ini?`,
-      },
-      {
-        label: 'Alamat & Lokasi Cabang',
-        text: `Lokasi ${branchName}: ${branchAddress || 'sesuai cabang terkait'}${mapsUrl ? `\nGoogle Maps: ${mapsUrl}` : ''}`,
-      },
-      {
-        label: 'Jam Operasional',
-        text: `${branchName} buka setiap hari pukul 10.00 - 22.00 WIB/WITA. Silakan informasikan jam kedatangan dan jumlah tamu bila ingin kami bantu jadwalkan.`,
-      },
-      {
-        label: 'Konfirmasi Format Reservasi',
-        text: `Untuk proses reservasi di ${branchName}, mohon informasikan:\n1. Tanggal & Jam kedatangan\n2. Jumlah tamu & jenis perawatan (Foot Reflexology / Body Massage)\n3. Nama lengkap tamu`,
-      },
-    ]
-  }, [activeOutletObj])
+  const quickReplies = useMemo(
+    () => buildZenSopQuickReplies(activeOutletObj),
+    [activeOutletObj]
+  )
 
   const bookingInitialContact = useMemo<BookingInitialContact | null>(() => {
     if (!selectedChat) return null
@@ -1157,7 +1126,7 @@ export function WhatsAppOutletPage() {
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
                           {quickReplies.map((qr) => (
                             <button
                               key={qr.label}
@@ -1232,7 +1201,7 @@ export function WhatsAppOutletPage() {
                       </Button>
 
                       <Textarea
-                        rows={1}
+                        rows={draftText.includes('\n') ? 4 : 1}
                         value={draftText}
                         onChange={(e) => setDraftText(e.target.value)}
                         onKeyDown={(e) => {
@@ -1249,7 +1218,7 @@ export function WhatsAppOutletPage() {
                             : 'WhatsApp outlet belum terhubung...'
                         }
                         disabled={sending || activeOutletObj?.status !== 'CONNECTED'}
-                        className="min-h-[40px] max-h-28 resize-none bg-[#F8F5F1] dark:bg-[#191914] border-[#D2C0A7] dark:border-[#38382E] text-sm"
+                        className="min-h-[40px] max-h-44 resize-none bg-[#F8F5F1] dark:bg-[#191914] border-[#D2C0A7] dark:border-[#38382E] text-sm"
                       />
 
                       <Button

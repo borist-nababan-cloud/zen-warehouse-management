@@ -4,7 +4,8 @@ import { stoService } from '@/services/stoService'
 import { StoOrder, StoReceipt, StoShipment } from '@/types/database'
 import { DashboardLayout } from '@/components/layout/Sidebar'
 import { Button } from '@/components/ui/button'
-import { Printer, ArrowLeft, Image as ImageIcon, Eye } from 'lucide-react'
+import { Printer, ArrowLeft, Image as ImageIcon, Eye, XCircle } from 'lucide-react'
+import { format } from 'date-fns'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { TransactionImageGalleryDialog, type GalleryImageItem } from '@/components/common/TransactionImageGalleryDialog'
@@ -73,6 +74,25 @@ export function StoDetailPage() {
 
     const senderImages = collectStoImages((sto.sto_shipments || []) as StoShipment[])
     const receiverImages = collectStoImages((sto.sto_receipts || []) as StoReceipt[])
+    const rejectionImages: GalleryImageItem[] = [
+        { slot: 1, url: sto.rejection_image_url },
+        { slot: 2, url: sto.rejection_image_url_2 },
+        { slot: 3, url: sto.rejection_image_url_3 },
+    ]
+        .filter((s) => s.url && s.url.trim())
+        .map((s) => ({
+            url: s.url!.trim(),
+            label: `Bukti Penolakan ${s.slot}`,
+            grDoc: sto.document_number,
+            receivedAt: sto.rejected_at ?? null,
+        }))
+
+    const rejectionStageLabel =
+        sto.rejection_stage === 'RECEIPT'
+            ? 'Penerimaan Gudang (Role 7)'
+            : sto.rejection_stage === 'APPROVAL'
+                ? 'Persetujuan Admin (Role 6/10)'
+                : 'Penolakan Penerima'
 
     return (
         <DashboardLayout>
@@ -127,6 +147,72 @@ export function StoDetailPage() {
                         </CardContent>
                     </Card>
                 </div>
+
+                {sto.recipient_status === 'REJECTED' && (
+                    <Card className="border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-950/20">
+                        <CardHeader className="pb-3">
+                            <CardTitle className="text-base text-red-800 dark:text-red-300 flex items-center gap-2">
+                                <XCircle className="h-5 w-5 text-red-600 dark:text-red-400" />
+                                Informasi Penolakan Kiriman STO
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-3 text-sm">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                    <span className="text-xs text-muted-foreground block">Tahap Penolakan</span>
+                                    <span className="font-medium text-red-900 dark:text-red-200">{rejectionStageLabel}</span>
+                                </div>
+                                <div>
+                                    <span className="text-xs text-muted-foreground block">Waktu Penolakan</span>
+                                    <span className="font-medium text-red-900 dark:text-red-200">
+                                        {sto.rejected_at ? format(new Date(sto.rejected_at), 'dd MMM yyyy HH:mm') : '-'}
+                                    </span>
+                                </div>
+                            </div>
+                            <div>
+                                <span className="text-xs text-muted-foreground block">Alasan Penolakan</span>
+                                <p className="mt-1 p-2.5 rounded-md bg-white/80 dark:bg-zen-stone/60 border border-red-200/80 dark:border-red-800/60 text-red-950 dark:text-red-100 whitespace-pre-line">
+                                    {sto.rejection_reason || 'Tidak ada catatan alasan penolakan.'}
+                                </p>
+                            </div>
+                            <p className="text-xs text-red-700 dark:text-red-300">
+                                Seluruh stok kiriman pada dokumen ini telah dikembalikan secara otomatis ke gudang pengirim (<strong>{sto.from_master_outlet?.name_outlet || sto.from_outlet}</strong>).
+                            </p>
+                            {rejectionImages.length > 0 && (
+                                <div className="pt-2 space-y-2">
+                                    <span className="text-xs font-medium text-red-900 dark:text-red-200 block">
+                                        Foto Bukti Penolakan ({rejectionImages.length} Foto)
+                                    </span>
+                                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                                        {rejectionImages.map((img, idx) => (
+                                            <button
+                                                key={`${img.url}-${idx}`}
+                                                type="button"
+                                                onClick={() =>
+                                                    setGalleryModal({
+                                                        title: `Foto Penolakan STO: ${sto.document_number}`,
+                                                        images: rejectionImages,
+                                                        initialIndex: idx,
+                                                    })
+                                                }
+                                                className="relative shrink-0 h-16 w-16 rounded-md overflow-hidden border border-red-300 hover:ring-2 hover:ring-red-400 transition-all"
+                                            >
+                                                <img
+                                                    src={img.url}
+                                                    alt={img.label || `Bukti Penolakan ${idx + 1}`}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                                <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[9px] py-0.5 text-center truncate">
+                                                    {img.label || `Foto ${idx + 1}`}
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
 
                 <Card>
                     <CardHeader>

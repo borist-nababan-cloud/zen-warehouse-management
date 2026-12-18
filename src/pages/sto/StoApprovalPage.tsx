@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { PackageSearch, ArrowRight, CheckCircle2, XCircle, Image as ImageIcon, Eye } from 'lucide-react'
+import { PackageSearch, ArrowRight, CheckCircle2, XCircle, Image as ImageIcon, Eye, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 
@@ -9,6 +9,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
 
 import { stoService } from '@/services/stoService'
 import { useAuthUser } from '@/hooks/useAuth'
@@ -49,6 +51,9 @@ export default function StoApprovalPage() {
     const [isGalleryOpen, setIsGalleryOpen] = useState(false)
     const [galleryInitialIdx, setGalleryInitialIdx] = useState(0)
     const [isDetailOpen, setIsDetailOpen] = useState(false)
+    const [isApproveConfirmOpen, setIsApproveConfirmOpen] = useState(false)
+    const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false)
+    const [rejectionReason, setRejectionReason] = useState('')
 
     // 1. Fetch Incoming Approvals
     const { data: stos, isLoading } = useQuery({
@@ -76,31 +81,57 @@ export default function StoApprovalPage() {
     }
 
     // 3. Actions
-    const updateStatusMutation = useMutation({
-        mutationFn: ({ id, status }: { id: string, status: 'ACCEPTED' | 'REJECTED' }) =>
-            stoService.updateRecipientStatus(id, status),
-        onSuccess: (_, variables) => {
-            toast.success(
-                variables.status === 'ACCEPTED'
-                    ? 'Pengiriman STO berhasil disetujui'
-                    : 'Pengiriman STO berhasil ditolak'
-            )
+    const acceptMutation = useMutation({
+        mutationFn: (id: string) => stoService.updateRecipientStatus(id, 'ACCEPTED'),
+        onSuccess: () => {
+            toast.success('Pengiriman STO berhasil disetujui')
+            setIsApproveConfirmOpen(false)
             setIsDetailOpen(false)
             setSelectedSto(null)
             setSenderImages([])
             queryClient.invalidateQueries({ queryKey: ['sto_orders'] })
         },
         onError: (error: any) => {
-            toast.error(error.message || 'Gagal memperbarui status persetujuan STO')
+            toast.error(error.message || 'Gagal menyetujui pengiriman STO')
         }
     })
 
-    const handleAction = (status: 'ACCEPTED' | 'REJECTED') => {
-        if (!selectedSto) return
-        const actionLabel = status === 'ACCEPTED' ? 'menyetujui' : 'menolak'
-        if (confirm(`Apakah Anda yakin ingin ${actionLabel} pengiriman STO ini?`)) {
-            updateStatusMutation.mutate({ id: selectedSto.id, status })
+    const rejectMutation = useMutation({
+        mutationFn: stoService.rejectStoOrder.bind(stoService),
+        onSuccess: () => {
+            toast.success('Pengiriman STO berhasil ditolak. Seluruh stok kiriman telah dikembalikan otomatis ke gudang pengirim.')
+            setIsRejectDialogOpen(false)
+            setIsDetailOpen(false)
+            setSelectedSto(null)
+            setRejectionReason('')
+            setSenderImages([])
+            queryClient.invalidateQueries({ queryKey: ['sto_orders'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+        },
+        onError: (error: any) => {
+            toast.error(error.message || 'Gagal menolak pengiriman STO')
         }
+    })
+
+    const isProcessing = acceptMutation.isPending || rejectMutation.isPending
+
+    const handleConfirmAccept = () => {
+        if (!selectedSto) return
+        acceptMutation.mutate(selectedSto.id)
+    }
+
+    const handleConfirmReject = () => {
+        if (!selectedSto) return
+        const trimmed = rejectionReason.trim()
+        if (trimmed.length < 10) {
+            toast.error('Alasan penolakan wajib diisi minimal 10 karakter.')
+            return
+        }
+        rejectMutation.mutate({
+            sto_id: selectedSto.id,
+            reason: trimmed,
+            stage: 'APPROVAL',
+        })
     }
 
     return (
@@ -258,17 +289,98 @@ export default function StoApprovalPage() {
                         <DialogFooter className="gap-2 sm:gap-0">
                             <Button
                                 variant="destructive"
-                                onClick={() => handleAction('REJECTED')}
-                                disabled={updateStatusMutation.isPending}
+                                onClick={() => {
+                                    setRejectionReason('')
+                                    setIsRejectDialogOpen(true)
+                                }}
+                                disabled={isProcessing}
                             >
                                 <XCircle className="mr-2 h-4 w-4" /> Tolak Kiriman
                             </Button>
                             <Button
                                 className="bg-green-600 hover:bg-green-700 text-white"
-                                onClick={() => handleAction('ACCEPTED')}
-                                disabled={updateStatusMutation.isPending}
+                                onClick={() => setIsApproveConfirmOpen(true)}
+                                disabled={isProcessing}
                             >
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Setujui Kiriman
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+
+                {/* APPROVE CONFIRMATION DIALOG */}
+                <Dialog open={isApproveConfirmOpen} onOpenChange={(open) => !isProcessing && setIsApproveConfirmOpen(open)}>
+                    <DialogContent className="max-w-md">
+                        <DialogHeader>
+                            <DialogTitle>Konfirmasi Persetujuan STO</DialogTitle>
+                            <DialogDescription>
+                                Anda akan menyetujui pengiriman STO <strong>{selectedSto?.document_number}</strong> dari{' '}
+                                <strong>{selectedSto?.from_master_outlet?.name_outlet || selectedSto?.from_outlet}</strong> untuk diteruskan ke tahap penerimaan fisik gudang.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter className="gap-2">
+                            <Button variant="outline" onClick={() => setIsApproveConfirmOpen(false)} disabled={isProcessing}>
+                                Batal
+                            </Button>
+                            <Button
+                                className="bg-green-600 hover:bg-green-700 text-white"
+                                onClick={handleConfirmAccept}
+                                disabled={isProcessing}
+                            >
+                                {acceptMutation.isPending ? 'Memproses...' : 'Ya, Setujui Kiriman'}
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+
+                {/* REJECT CONFIRMATION DIALOG */}
+                <Dialog open={isRejectDialogOpen} onOpenChange={(open) => !isProcessing && setIsRejectDialogOpen(open)}>
+                    <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2 text-red-700 dark:text-red-400">
+                                <XCircle className="h-5 w-5" />
+                                Tolak Kiriman STO: {selectedSto?.document_number}
+                            </DialogTitle>
+                            <DialogDescription>
+                                Kiriman dari {selectedSto?.from_master_outlet?.name_outlet || selectedSto?.from_outlet} akan dibatalkan pada tahap persetujuan.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-2">
+                            <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-md p-3 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
+                                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                                <p>
+                                    Status STO akan berubah menjadi <strong>REJECTED</strong> dan <strong>seluruh stok kiriman otomatis dikembalikan ke gudang pengirim</strong>.
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="sto-approval-rejection-reason">
+                                    Alasan Penolakan <span className="text-red-600">*</span>
+                                </Label>
+                                <Textarea
+                                    id="sto-approval-rejection-reason"
+                                    rows={3}
+                                    placeholder="Tuliskan alasan penolakan (minimal 10 karakter)..."
+                                    value={rejectionReason}
+                                    onChange={(e) => setRejectionReason(e.target.value)}
+                                    disabled={isProcessing}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Wajib diisi minimal 10 karakter ({rejectionReason.trim().length}/10).
+                                </p>
+                            </div>
+                        </div>
+
+                        <DialogFooter className="gap-2">
+                            <Button variant="outline" onClick={() => setIsRejectDialogOpen(false)} disabled={isProcessing}>
+                                Kembali
+                            </Button>
+                            <Button
+                                variant="destructive"
+                                onClick={handleConfirmReject}
+                                disabled={isProcessing || rejectionReason.trim().length < 10}
+                            >
+                                {rejectMutation.isPending ? 'Memproses...' : 'Ya, Tolak Kiriman'}
                             </Button>
                         </DialogFooter>
                     </DialogContent>

@@ -266,9 +266,9 @@ This document outlines the authoritative role-based access permissions for each 
 **Grup Akses Sidebar (Bawah Sidebar):** Seluruh Role Terautentikasi
 | Menu | Path / Route | Icon | Sidebar Allowed Roles | Route Guard (`App.tsx`) | Deskripsi & Batasan Akses |
 |:---|:---|:---:|:---:|:---:|:---|
-| **Tutorial Aplikasi** | `/tutorial` | `BookOpen` | **Semua Role** | `<ProtectedRoute>` | Pratinjau interaktif panduan pengguna resmi (`docs/USER_GUIDE.md`) dengan Daftar Isi, pencarian cepat, dan cetak panduan (tombol berada di atas `Ubah Kata Sandi`). |
+| **Tutorial Aplikasi** | `/tutorial` | `BookOpen` | **Semua Role** | `<ProtectedRoute>` | Pratinjau interaktif panduan pengguna resmi (`docs/USER_GUIDE.md`) dengan Daftar Isi, pencarian cepat, dan cetak panduan (tombol berada di atas `Akun Saya`). |
 | **Notifikasi & Pengumuman** | `/notifications` | `Bell` | **Semua Role** *(via Popover Lonceng)* | `<ProtectedRoute>` | Pusat riwayat notifikasi & pengumuman sistem di jendela utama (diurutkan dari terbaru tanpa pemotongan paragraf), dilengkapi filter status baca (`Semua`/`Belum Dibaca`/`Sudah Dibaca`), filter kategori, pencarian, toggle status baca/belum dibaca, sorotan *deep-link* `?id=<id>`, serta tombol pintasan ke halaman terkait. Diakses melalui tombol **Lihat Semua Notifikasi** atau klik item pada popover ikon lonceng di kanan atas. |
-| **Ubah Kata Sandi** | `/change-password` | `Lock` | **Semua Role** | `<ProtectedRoute>` | Penggantian kata sandi akun email/password (pengguna Google OAuth mendapat notifikasi informasi). |
+| **Akun Saya** | `/change-password` | `UserCog` | **Semua Role** | `<ProtectedRoute>` | Pengelolaan profil nama lengkap (`users_profile.full_name` via `update_own_full_name`, tersedia untuk akun Email maupun Google OAuth) serta penggantian kata sandi akun email/password. |
 
 ---
 

@@ -10,21 +10,25 @@ import {
   Clock,
   Edit3,
   Eye,
+  Loader2,
   Lock,
   MessageSquare,
   Phone,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Store,
   UserCheck,
   Users,
+  WifiOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { DashboardLayout } from '@/components/layout/Sidebar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -34,6 +38,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -41,13 +46,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { useAuthUser } from '@/hooks/useAuth'
 import { getWIBDateParts } from '@/lib/dateUtils'
 import {
   posBookingService,
+  type BookingCancellationPreset,
   type PosBookingGuest,
   type PosBookingRecord,
   type PosBookingStatus,
+  type SendBookingConfirmationResponse,
 } from '@/services/posBookingService'
 import type { MasterOutlet } from '@/types/database'
 import { BookingFormDialog } from './BookingFormDialog'
@@ -89,6 +97,105 @@ function formatTanggalIndo(dateStr: string): string {
   } catch {
     return dateStr
   }
+}
+
+function formatTanggalPanjangIndo(dateStr: string): string {
+  try {
+    return format(parseISO(dateStr), 'EEEE, dd MMMM yyyy', { locale: idLocale })
+  } catch {
+    return dateStr
+  }
+}
+
+function sanitizeOutletName(rawName: string, kodeOutlet: string): string {
+  let clean = (rawName || '').trim()
+  if (!clean) return 'Zen Family Spa & Reflexology'
+  if (kodeOutlet) {
+    const escaped = kodeOutlet.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    clean = clean
+      .replace(new RegExp(`^\\[\\s*${escaped}\\s*\\]\\s*[-:.]?\\s*`, 'i'), '')
+      .replace(new RegExp(`^${escaped}\\s*[-:.]?\\s*`, 'i'), '')
+      .trim()
+  }
+  return clean || 'Zen Family Spa & Reflexology'
+}
+
+function getOutletTzLabel(city?: string | null, province?: string | null): 'WITA' | 'WIB' {
+  const combined = `${city || ''} ${province || ''}`.toLowerCase()
+  if (
+    /bali|denpasar|badung|gianyar|tabanan|buleleng|klungkung|karangasem|bangli|jembrana|makassar|sulawesi|manado|balikpapan|samarinda|kalimantan timur|kalimantan selatan|banjarmasin|lombok|mataram|nusa tenggara|kupang/.test(
+      combined
+    )
+  ) {
+    return 'WITA'
+  }
+  return 'WIB'
+}
+
+const CANCEL_PRESET_OPTIONS: Array<{ value: BookingCancellationPreset; label: string }> = [
+  { value: 'GENERAL', label: 'Umum' },
+  { value: 'NO_CONFIRMATION_LATE', label: 'Terlambat / Tanpa Konfirmasi' },
+  { value: 'GUEST_REQUEST', label: 'Permintaan Tamu' },
+]
+
+function buildCancellationTemplate(
+  preset: BookingCancellationPreset,
+  booking: PosBookingRecord,
+  outletName: string,
+  tzLabel: 'WITA' | 'WIB'
+): string {
+  const cleanOutlet = sanitizeOutletName(outletName, booking.kode_outlet)
+  const guestName = (booking.contact_name || 'Tamu Zen').trim()
+  const dateLabel = formatTanggalPanjangIndo(booking.booking_date)
+  const timeLabel = (booking.booking_time || '').slice(0, 5)
+  const guestCount =
+    booking.guests && booking.guests.length > 0 ? booking.guests.length : booking.guest_count || 1
+
+  // Deliberately omit therapist names/codes from guest messages
+  if (preset === 'NO_CONFIRMATION_LATE') {
+    return [
+      '*ZEN FAMILY SPA & REFLEXOLOGY*',
+      '*Pemberitahuan Pembatalan Reservasi*',
+      '',
+      `Halo *${guestName}*,`,
+      '',
+      `*No. Booking :* ${booking.booking_number}`,
+      `*Cabang :* ${cleanOutlet}`,
+      `*Jadwal :* ${dateLabel}, pukul ${timeLabel} ${tzLabel}`,
+      '',
+      'Dikarenakan tidak ada konfirmasi dan sudah melewati batas toleransi keterlambatan, untuk reservasinya kami cancel ya Kak🙏',
+      '',
+      'Apabila Anda ingin membuat jadwal reservasi baru, silakan balas pesan ini. Terima kasih.',
+    ].join('\n')
+  }
+
+  if (preset === 'GUEST_REQUEST') {
+    return [
+      '*ZEN FAMILY SPA & REFLEXOLOGY*',
+      '*Konfirmasi Pembatalan Reservasi*',
+      '',
+      `Halo *${guestName}*, sesuai permintaan Anda, reservasi berikut di *${cleanOutlet}* telah kami batalkan:`,
+      '',
+      `*No. Booking :* ${booking.booking_number}`,
+      `*Jadwal :* ${dateLabel}, pukul ${timeLabel} ${tzLabel}`,
+      `*Jumlah Tamu :* ${guestCount} Orang`,
+      '',
+      'Kami nantikan kunjungan Anda di kesempatan berikutnya. Silakan balas pesan ini kapan saja untuk menjadwalkan ulang. Terima kasih.',
+    ].join('\n')
+  }
+
+  return [
+    '*ZEN FAMILY SPA & REFLEXOLOGY*',
+    '*Pemberitahuan Pembatalan Reservasi*',
+    '',
+    `Halo *${guestName}*, kami menginformasikan bahwa reservasi Anda di *${cleanOutlet}* telah dibatalkan:`,
+    '',
+    `*No. Booking :* ${booking.booking_number}`,
+    `*Jadwal :* ${dateLabel}, pukul ${timeLabel} ${tzLabel}`,
+    `*Jumlah Tamu :* ${guestCount} Orang`,
+    '',
+    'Apabila Anda ingin menjadwalkan ulang reservasi di waktu lain, silakan balas langsung pesan WhatsApp ini. Terima kasih.',
+  ].join('\n')
 }
 
 export function BookingPage() {
@@ -133,6 +240,9 @@ export function BookingPage() {
     booking: PosBookingRecord
     nextStatus: 'CANCELLED' | 'NO_SHOW'
   } | null>(null)
+  const [sendCancelWa, setSendCancelWa] = useState(true)
+  const [cancelPreset, setCancelPreset] = useState<BookingCancellationPreset>('GENERAL')
+  const [cancelWaMessage, setCancelWaMessage] = useState('')
 
   useEffect(() => {
     if (isOutletLocked && user?.kode_outlet) {
@@ -219,13 +329,67 @@ export function BookingPage() {
   })
 
   const statusMutation = useMutation({
-    mutationFn: (args: { bookingId: string; status: PosBookingStatus }) =>
-      posBookingService.updateBookingStatus(args.bookingId, args.status),
-    onSuccess: (res) => {
-      toast.success(`Status booking diperbarui menjadi ${STATUS_LABELS[res.status] || res.status}.`)
+    mutationFn: async (args: {
+      bookingId: string
+      status: PosBookingStatus
+      sendWa?: boolean
+      cancelPreset?: BookingCancellationPreset
+      cancelMessage?: string
+    }) => {
+      const bookingRes = await posBookingService.updateBookingStatus(args.bookingId, args.status)
+      let waResult: SendBookingConfirmationResponse | null = null
+      let waError: string | null = null
+
+      if (args.status === 'CANCELLED' && args.sendWa) {
+        try {
+          waResult = await posBookingService.sendBookingCancellation(args.bookingId, {
+            preset: args.cancelPreset,
+            customMessage: args.cancelMessage,
+          })
+        } catch (err) {
+          waError = err instanceof Error ? err.message : 'Gagal mengirim WhatsApp pembatalan.'
+        }
+      }
+
+      return {
+        bookingRes,
+        attemptedCancelWa: args.status === 'CANCELLED' && Boolean(args.sendWa),
+        waResult,
+        waError,
+      }
+    },
+    onSuccess: ({ bookingRes, attemptedCancelWa, waResult, waError }) => {
+      if (attemptedCancelWa) {
+        const waStatus = waResult?.whatsapp?.status
+        if (waStatus === 'SENT') {
+          toast.success(
+            'Booking dibatalkan dan pesan pembatalan WhatsApp berhasil dikirim ke tamu.'
+          )
+        } else if (waStatus === 'SKIPPED' || waStatus === 'FAILED') {
+          toast.warning(
+            `Booking berhasil dibatalkan, namun pesan WhatsApp tidak terkirim: ${
+              waResult?.whatsapp?.error || 'Terjadi kendala pengiriman.'
+            }`
+          )
+        } else if (waError) {
+          toast.warning(
+            `Booking berhasil dibatalkan, namun pengiriman WhatsApp gagal: ${waError}`
+          )
+        } else {
+          toast.success('Booking berhasil dibatalkan.')
+        }
+      } else {
+        toast.success(
+          `Status booking diperbarui menjadi ${STATUS_LABELS[bookingRes.status] || bookingRes.status}.`
+        )
+      }
       setConfirmAction(null)
       void queryClient.invalidateQueries({ queryKey: ['pos-bookings'] })
       void queryClient.invalidateQueries({ queryKey: ['pos-therapist-flow'] })
+      if (attemptedCancelWa) {
+        void queryClient.invalidateQueries({ queryKey: ['crm-wa-chats'] })
+        void queryClient.invalidateQueries({ queryKey: ['crm-wa-messages'] })
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Gagal memperbarui status booking.')
@@ -272,12 +436,37 @@ export function BookingPage() {
   }
 
   const handleStatusAction = (booking: PosBookingRecord, nextStatus: PosBookingStatus) => {
-    if (nextStatus === 'CANCELLED' || nextStatus === 'NO_SHOW') {
+    if (nextStatus === 'CANCELLED') {
+      const tzLabel = getOutletTzLabel(data?.outlet_city, data?.outlet_province)
+      setSendCancelWa(true)
+      setCancelPreset('GENERAL')
+      setCancelWaMessage(
+        buildCancellationTemplate(
+          'GENERAL',
+          booking,
+          data?.name_outlet || effectiveOutlet || '',
+          tzLabel
+        )
+      )
+      setConfirmAction({ booking, nextStatus })
+      return
+    }
+    if (nextStatus === 'NO_SHOW') {
       setConfirmAction({ booking, nextStatus })
       return
     }
     statusMutation.mutate({ bookingId: booking.id, status: nextStatus })
   }
+
+  const cancelTzLabel = useMemo(
+    () => getOutletTzLabel(data?.outlet_city, data?.outlet_province),
+    [data?.outlet_city, data?.outlet_province]
+  )
+  const canSendCancelWa =
+    confirmAction?.nextStatus === 'CANCELLED' &&
+    Boolean(data?.outlet_wa_connected) &&
+    Boolean(confirmAction.booking.contact_phone_wa?.trim())
+  const shouldSendCancelWa = canSendCancelWa && sendCancelWa
 
   return (
     <DashboardLayout>
@@ -676,6 +865,28 @@ export function BookingPage() {
                                 : ''}
                             </Badge>
                           )}
+                          {booking.status === 'CANCELLED' &&
+                            booking.notif_cancel_wa_status === 'SENT' && (
+                              <Badge
+                                variant="outline"
+                                title={
+                                  booking.notif_cancel_wa_sent_at
+                                    ? `Pesan pembatalan WhatsApp dikirim ${format(
+                                        new Date(booking.notif_cancel_wa_sent_at),
+                                        'dd MMM yyyy HH:mm',
+                                        { locale: idLocale }
+                                      )}`
+                                    : 'Pesan pembatalan WhatsApp terkirim'
+                                }
+                                className="bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-900/40 dark:text-rose-200 dark:border-rose-700 text-[11px]"
+                              >
+                                <Send className="h-3 w-3 mr-1" />
+                                WA Batal Terkirim
+                                {booking.notif_cancel_wa_sent_at
+                                  ? ` (${format(new Date(booking.notif_cancel_wa_sent_at), 'HH:mm')})`
+                                  : ''}
+                              </Badge>
+                            )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -1021,7 +1232,13 @@ export function BookingPage() {
           if (!v && !statusMutation.isPending) setConfirmAction(null)
         }}
       >
-        <DialogContent className="max-w-md bg-zen-paper text-zen-charcoal border-zen-border">
+        <DialogContent
+          className={`${
+            confirmAction?.nextStatus === 'CANCELLED'
+              ? 'max-w-lg max-h-[90vh] overflow-y-auto'
+              : 'max-w-md'
+          } bg-zen-paper text-zen-charcoal border-zen-border`}
+        >
           <DialogHeader>
             <DialogTitle className="font-serif text-lg">
               {confirmAction?.nextStatus === 'CANCELLED'
@@ -1037,6 +1254,117 @@ export function BookingPage() {
             </DialogDescription>
           </DialogHeader>
 
+          {confirmAction?.nextStatus === 'CANCELLED' && (
+            <div className="space-y-3 text-xs py-1">
+              {/* Status Koneksi WA Outlet & Nomor Penerima */}
+              {canSendCancelWa ? (
+                <div className="flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50/80 dark:border-emerald-800 dark:bg-emerald-950/30 px-3 py-2 text-emerald-800 dark:text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Siap kirim via <strong>WhatsApp Outlet</strong>
+                    {data?.outlet_wa_phone ? ` (${data.outlet_wa_phone})` : ''} ke{' '}
+                    <strong>{confirmAction.booking.contact_phone_wa}</strong>.
+                  </span>
+                </div>
+              ) : !confirmAction.booking.contact_phone_wa?.trim() ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-amber-900 dark:text-amber-200">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Nomor WhatsApp pemesan belum diisi. Booking tetap dibatalkan tanpa pesan
+                    WhatsApp.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-amber-900 dark:text-amber-200">
+                  <WifiOff className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    WhatsApp Outlet belum terhubung. Booking tetap dibatalkan, namun pesan WhatsApp
+                    tidak dapat dikirim otomatis.
+                  </span>
+                </div>
+              )}
+
+              {/* Opsi Kirim WhatsApp Pembatalan */}
+              <label
+                htmlFor="send-cancel-wa-checkbox"
+                className={`flex items-center gap-2 rounded-md border border-zen-border/70 bg-muted/30 px-3 py-2 ${
+                  canSendCancelWa ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+                }`}
+              >
+                <Checkbox
+                  id="send-cancel-wa-checkbox"
+                  checked={canSendCancelWa && sendCancelWa}
+                  disabled={!canSendCancelWa || statusMutation.isPending}
+                  onChange={(e) => setSendCancelWa(e.target.checked)}
+                />
+                <span className="font-medium text-zen-charcoal">
+                  Kirim pesan pembatalan ke WhatsApp tamu
+                </span>
+              </label>
+
+              {shouldSendCancelWa && (
+                <div className="space-y-2.5">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium">Pilih Template Alasan Pembatalan</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CANCEL_PRESET_OPTIONS.map((opt) => {
+                        const active = cancelPreset === opt.value
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            variant={active ? 'default' : 'outline'}
+                            size="sm"
+                            disabled={statusMutation.isPending}
+                            onClick={() => {
+                              setCancelPreset(opt.value)
+                              setCancelWaMessage(
+                                buildCancellationTemplate(
+                                  opt.value,
+                                  confirmAction.booking,
+                                  data?.name_outlet || effectiveOutlet || '',
+                                  cancelTzLabel
+                                )
+                              )
+                            }}
+                            className={
+                              active
+                                ? 'h-7 text-[11px] bg-zen-matcha hover:bg-zen-moss text-white'
+                                : 'h-7 text-[11px]'
+                            }
+                          >
+                            {opt.label}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="booking-cancel-wa-text" className="text-xs font-medium">
+                        Pratinjau &amp; Edit Pesan WhatsApp
+                      </Label>
+                      <span className="text-[11px] text-muted-foreground">
+                        {cancelWaMessage.length}/2000 karakter
+                      </span>
+                    </div>
+                    <Textarea
+                      id="booking-cancel-wa-text"
+                      rows={7}
+                      maxLength={2000}
+                      value={cancelWaMessage}
+                      onChange={(e) => setCancelWaMessage(e.target.value)}
+                      disabled={statusMutation.isPending}
+                      placeholder="Tulis pesan pembatalan reservasi untuk tamu..."
+                      className="text-xs leading-relaxed resize-y"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <DialogFooter className="gap-2">
             <Button
               type="button"
@@ -1048,12 +1376,19 @@ export function BookingPage() {
             </Button>
             <Button
               type="button"
-              disabled={statusMutation.isPending || !confirmAction}
+              disabled={
+                statusMutation.isPending ||
+                !confirmAction ||
+                (shouldSendCancelWa && cancelWaMessage.trim().length === 0)
+              }
               onClick={() => {
                 if (!confirmAction) return
                 statusMutation.mutate({
                   bookingId: confirmAction.booking.id,
                   status: confirmAction.nextStatus,
+                  sendWa: shouldSendCancelWa,
+                  cancelPreset,
+                  cancelMessage: shouldSendCancelWa ? cancelWaMessage.trim() : undefined,
                 })
               }}
               className={
@@ -1062,11 +1397,16 @@ export function BookingPage() {
                   : 'bg-orange-600 hover:bg-orange-700 text-white'
               }
             >
-              {statusMutation.isPending
-                ? 'Memproses...'
-                : confirmAction?.nextStatus === 'CANCELLED'
-                  ? 'Ya, Batalkan Booking'
-                  : 'Ya, Tandai Tidak Hadir'}
+              {statusMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                  {shouldSendCancelWa ? 'Membatalkan & Mengirim WA...' : 'Memproses...'}
+                </>
+              ) : confirmAction?.nextStatus === 'CANCELLED' ? (
+                'Ya, Batalkan Booking'
+              ) : (
+                'Ya, Tandai Tidak Hadir'
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -31,6 +31,7 @@ export interface PosBookingRequestGuest {
 export type PosBookingNotifStatus = 'SENT' | 'FAILED' | 'SKIPPED' | null
 
 export type BookingReminderPreset = 'ONE_HOUR' | 'FIFTEEN_MINUTES' | 'LATE'
+export type BookingCancellationPreset = 'GENERAL' | 'NO_CONFIRMATION_LATE' | 'GUEST_REQUEST'
 
 export interface BookingNotificationChannelResult {
   status: 'SENT' | 'FAILED' | 'SKIPPED' | 'ALREADY_SENT'
@@ -157,6 +158,9 @@ export interface PosBookingRecord {
   notif_reminder_wa_last_sent_at?: string | null
   notif_reminder_wa_last_status?: PosBookingNotifStatus
   notif_reminder_wa_last_error?: string | null
+  notif_cancel_wa_status?: PosBookingNotifStatus
+  notif_cancel_wa_error?: string | null
+  notif_cancel_wa_sent_at?: string | null
   guests: PosBookingGuest[]
 }
 
@@ -601,6 +605,44 @@ export const posBookingService = {
 
     if (!data || typeof data !== 'object') {
       throw new Error('Respons server pengingat booking tidak valid.')
+    }
+
+    return data as SendBookingConfirmationResponse
+  },
+
+  async sendBookingCancellation(
+    bookingId: string,
+    options?: {
+      preset?: BookingCancellationPreset
+      customMessage?: string
+    }
+  ): Promise<SendBookingConfirmationResponse> {
+    const { data, error } = await supabase.functions.invoke('send-booking-confirmation', {
+      body: {
+        booking_id: bookingId,
+        notification_type: 'CANCELLATION',
+        channels: ['WHATSAPP'],
+        cancellation_preset: options?.preset ?? 'GENERAL',
+        custom_message: options?.customMessage?.trim() || undefined,
+      },
+    })
+
+    if (error) {
+      let msg = error.message || 'Gagal mengirim pesan pembatalan WhatsApp.'
+      const ctx = (error as { context?: Response }).context
+      if (ctx && typeof ctx.json === 'function') {
+        try {
+          const parsed = (await ctx.json()) as { error?: string }
+          if (parsed?.error) msg = parsed.error
+        } catch {
+          // ignore JSON parse failure on error context
+        }
+      }
+      throw new Error(msg)
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw new Error('Respons server notifikasi pembatalan booking tidak valid.')
     }
 
     return data as SendBookingConfirmationResponse

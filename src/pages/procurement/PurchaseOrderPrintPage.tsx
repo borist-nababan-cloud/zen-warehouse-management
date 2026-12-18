@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getPurchaseOrderById } from '@/services/purchaseOrderService'
+import { getUsersFullNameMap } from '@/services/authService'
+import { useAuthUser } from '@/hooks/useAuth'
 import { PurchaseOrder } from '@/types/database'
 import { format } from 'date-fns'
 
 export function PurchaseOrderPrintPage() {
     const { id } = useParams()
+    const { user: currentUser } = useAuthUser()
     const [po, setPo] = useState<PurchaseOrder | null>(null)
+    const [creatorFullName, setCreatorFullName] = useState<string>('')
     const [loading, setLoading] = useState(true)
 
     useEffect(() => {
@@ -19,6 +23,9 @@ export function PurchaseOrderPrintPage() {
         setLoading(true)
         const res = await getPurchaseOrderById(poId)
         if (res.data) {
+            const nameMap = await getUsersFullNameMap([res.data.created_by])
+            const resolvedName = res.data.created_by ? (nameMap[res.data.created_by] || '') : ''
+            setCreatorFullName(resolvedName)
             setPo(res.data)
             // Optional: Auto-print when loaded
             setTimeout(() => {
@@ -27,6 +34,8 @@ export function PurchaseOrderPrintPage() {
         }
         setLoading(false)
     }
+
+    const preparedByName = creatorFullName || currentUser?.full_name?.trim() || ''
 
     if (loading) return <div className="p-8 text-center">Loading Print View...</div>
     if (!po) return <div className="p-8 text-center text-red-500">Purchase Order not found</div>
@@ -154,12 +163,14 @@ export function PurchaseOrderPrintPage() {
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-16">Prepared By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( Staff Procurement )</p>
+                        <p className="text-sm mt-1">
+                            {preparedByName ? `( ${preparedByName} )` : '( ................................ )'}
+                        </p>
                     </div>
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-16">Approved By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( Manager )</p>
+                        <p className="text-sm mt-1">( ................................ )</p>
                     </div>
                 </div>
 

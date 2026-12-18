@@ -61,6 +61,27 @@ export interface ReceiveStoPayload {
   image_url_3?: string | null
 }
 
+export interface RejectStoPayload {
+  sto_id: string
+  reason: string
+  stage: 'APPROVAL' | 'RECEIPT'
+  image_url?: string | null
+  image_url_2?: string | null
+  image_url_3?: string | null
+}
+
+export interface RejectStoResult {
+  success: boolean
+  sto_id: string
+  document_number: string
+  from_outlet: string
+  to_outlet: string
+  rejection_stage: 'APPROVAL' | 'RECEIPT'
+  rejected_at: string
+  returned_items_count: number
+  returned_total_qty: number
+}
+
 export const stoService = {
   // 0. STO Requests (Request Kirim Barang)
   async createStoRequest(payload: CreateStoRequestPayload) {
@@ -486,5 +507,20 @@ export const stoService = {
     // await this.updateSenderStatus(stoId, 'INVOICED')
 
     return invoice
+  },
+
+  // 8. Reject STO Order (Atomic RPC with Audit Trail & Stock Reversal)
+  async rejectStoOrder(payload: RejectStoPayload): Promise<RejectStoResult> {
+    const { data, error } = await supabase.rpc('reject_sto_order', {
+      p_sto_id: payload.sto_id,
+      p_reason: payload.reason,
+      p_stage: payload.stage,
+      p_image_url: payload.image_url || null,
+      p_image_url_2: payload.image_url_2 || null,
+      p_image_url_3: payload.image_url_3 || null,
+    })
+
+    if (error) throw error
+    return data as RejectStoResult
   }
 }

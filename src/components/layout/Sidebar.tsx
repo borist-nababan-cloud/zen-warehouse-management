@@ -33,7 +33,7 @@ import {
   TrendingUp,
   Activity,
   Clock,
-  Lock,
+  UserCog,
   Truck,
   Landmark,
   Factory,
@@ -951,8 +951,8 @@ export function Sidebar({ className, onNavigate, isMobile = false }: SidebarProp
             asChild
           >
             <Link to="/change-password">
-              <Lock className="mr-1.5 h-3 w-3 text-zen-moss" />
-              Ubah Kata Sandi
+              <UserCog className="mr-1.5 h-3.5 w-3.5 text-zen-moss" />
+              Akun Saya
             </Link>
           </Button>
           <Button

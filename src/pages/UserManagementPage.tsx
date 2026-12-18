@@ -1337,7 +1337,7 @@ export function UserManagementPage() {
                     <span>
                       Kirimkan kata sandi sementara hanya melalui kanal privat (chat langsung/telepon)
                       dan instruksikan pengguna untuk segera menggantinya lewat menu{' '}
-                      <strong>Ubah Kata Sandi</strong>.
+                      <strong>Akun Saya</strong>.
                     </span>
                   </div>
 
@@ -1416,7 +1416,7 @@ export function UserManagementPage() {
                           const guideMessage = [
                             `Kata sandi akun WHMS Anda (${resetSuccessInfo.email}) telah direset oleh Admin.`,
                             `Kata sandi sementara: ${resetSuccessInfo.tempPassword}`,
-                            `Silakan login kembali di ${window.location.origin}, lalu segera ganti kata sandi Anda melalui menu "Ubah Kata Sandi".`,
+                            `Silakan login kembali di ${window.location.origin}, lalu segera ganti kata sandi Anda melalui menu "Akun Saya".`,
                           ].join('\n')
                           handleCopyText(guideMessage, 'message')
                         }}

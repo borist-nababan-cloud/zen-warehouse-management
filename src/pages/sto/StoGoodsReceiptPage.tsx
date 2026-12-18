@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ClipboardCheck, PackageCheck, AlertCircle, Image as ImageIcon, Eye } from 'lucide-react'
+import { ClipboardCheck, PackageCheck, AlertCircle, Image as ImageIcon, Eye, XCircle, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -53,6 +55,10 @@ export default function StoGoodsReceiptPage() {
     const [senderGalleryInitialIdx, setSenderGalleryInitialIdx] = useState(0)
     const [isUploadingImage, setIsUploadingImage] = useState(false)
     const [isDetailOpen, setIsDetailOpen] = useState(false)
+    const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false)
+    const [rejectionReason, setRejectionReason] = useState('')
+    const [rejectionImageFiles, setRejectionImageFiles] = useState<(File | null)[]>([null, null, null])
+    const [isUploadingRejectImage, setIsUploadingRejectImage] = useState(false)
 
     // 1. Fetch STOs (Recipient)
     // Filter for 'ACCEPTED' meaning Admin approved it.
@@ -90,6 +96,9 @@ export default function StoGoodsReceiptPage() {
 
             setSenderImages(collectedSenderPhotos)
             setReceiptImageFiles([null, null, null])
+            setRejectionReason('')
+            setRejectionImageFiles([null, null, null])
+            setIsRejectDialogOpen(false)
             setReceivingItems(itemsToReceive)
             setIsDetailOpen(true)
         } catch (error) {
@@ -111,6 +120,25 @@ export default function StoGoodsReceiptPage() {
         },
         onError: (error: any) => {
             toast.error(error.message || 'Gagal mencatat penerimaan barang STO')
+        }
+    })
+
+    const rejectMutation = useMutation({
+        mutationFn: stoService.rejectStoOrder.bind(stoService),
+        onSuccess: () => {
+            toast.success('Kiriman STO berhasil ditolak. Seluruh stok kiriman telah dikembalikan otomatis ke gudang pengirim.')
+            setIsRejectDialogOpen(false)
+            setIsDetailOpen(false)
+            setSelectedSto(null)
+            setRejectionReason('')
+            setReceiptImageFiles([null, null, null])
+            setRejectionImageFiles([null, null, null])
+            setSenderImages([])
+            queryClient.invalidateQueries({ queryKey: ['sto_orders'] })
+            queryClient.invalidateQueries({ queryKey: ['inventory'] })
+        },
+        onError: (error: any) => {
+            toast.error(error.message || 'Gagal menolak kiriman STO')
         }
     })
 
@@ -169,7 +197,74 @@ export default function StoGoodsReceiptPage() {
         return item?.master_barang
     }
 
-    const isProcessing = receiveMutation.isPending || isUploadingImage
+    const mismatchedItems = receivingItems.filter(
+        (i) => Number(i.qty_received) !== Number(i.qty_shipped)
+    )
+    const hasQtyMismatch = mismatchedItems.length > 0
+
+    const handleOpenRejectDialog = () => {
+        if (hasQtyMismatch) {
+            const summary = mismatchedItems
+                .map((m) => {
+                    const name = getProductInfo(m.sto_item_id)?.name || `Barang #${m.barang_id}`
+                    return `${name} (Dikirim ${m.qty_shipped}, Fisik ${m.qty_received})`
+                })
+                .join(', ')
+            setRejectionReason(`Selisih jumlah fisik penerimaan: ${summary}. `)
+        } else {
+            setRejectionReason('')
+        }
+        setRejectionImageFiles([...receiptImageFiles])
+        setIsRejectDialogOpen(true)
+    }
+
+    const handleConfirmReject = async () => {
+        if (!selectedSto || !user) return
+
+        const trimmedReason = rejectionReason.trim()
+        if (trimmedReason.length < 10) {
+            toast.error('Alasan penolakan wajib diisi minimal 10 karakter.')
+            return
+        }
+
+        let uploadedUrls: (string | null)[] = [null, null, null]
+        const hasAnyFile = rejectionImageFiles.some(Boolean)
+        if (hasAnyFile) {
+            try {
+                setIsUploadingRejectImage(true)
+                const outletCode = user.kode_outlet || selectedSto.to_outlet
+                uploadedUrls = await Promise.all(
+                    [0, 1, 2].map((slotIdx) => {
+                        const fileItem = rejectionImageFiles[slotIdx]
+                        return fileItem
+                            ? uploadTransactionImage(fileItem, 'sto-rejections', outletCode)
+                            : Promise.resolve<string | null>(null)
+                    })
+                )
+            } catch (err: any) {
+                toast.error(err.message || 'Gagal mengunggah foto bukti penolakan')
+                setIsUploadingRejectImage(false)
+                return
+            } finally {
+                setIsUploadingRejectImage(false)
+            }
+        }
+
+        rejectMutation.mutate({
+            sto_id: selectedSto.id,
+            reason: trimmedReason,
+            stage: 'RECEIPT',
+            image_url: uploadedUrls[0],
+            image_url_2: uploadedUrls[1],
+            image_url_3: uploadedUrls[2],
+        })
+    }
+
+    const isProcessing =
+        receiveMutation.isPending ||
+        isUploadingImage ||
+        rejectMutation.isPending ||
+        isUploadingRejectImage
 
     return (
         <DashboardLayout>
@@ -224,13 +319,21 @@ export default function StoGoodsReceiptPage() {
                         </DialogHeader>
 
                         <div className="space-y-4 py-4">
-                            <div className="bg-amber-50 p-3 rounded-md border border-amber-100 text-sm text-amber-700 flex items-start gap-2">
+                            <div className="bg-amber-50 dark:bg-amber-950/30 p-3 rounded-md border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-200 flex items-start gap-2">
                                 <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                                <p>
-                                    <strong>Kebijakan Ketat:</strong> Anda wajib menerima sesuai jumlah yang dikirim.
-                                    Jika terdapat barang rusak atau kurang, terima penuh terlebih dahulu lalu catat melalui menu
-                                    <strong> Penyusutan / Pemusnahan</strong> secara terpisah.
-                                </p>
+                                <div className="space-y-1">
+                                    <p>
+                                        <strong>Kebijakan Penerimaan STO:</strong> Konfirmasi penerimaan hanya dapat diproses apabila jumlah fisik sama persis dengan jumlah kirim.
+                                    </p>
+                                    <ul className="list-disc pl-4 text-xs space-y-0.5">
+                                        <li>
+                                            Jika <strong>jumlah fisik barang yang tiba kurang/berbeda</strong> dengan jumlah kirim, gunakan tombol <strong>Tolak &amp; Kembalikan ke Pengirim</strong> agar seluruh stok otomatis dikembalikan ke gudang pengirim dan pengirim membuat ulang STO sesuai jumlah benar.
+                                        </li>
+                                        <li>
+                                            Jika <strong>jumlah sesuai namun barang rusak/pecah setelah diterima</strong>, terima penuh terlebih dahulu lalu catat pada menu <strong>Penyusutan / Pemusnahan</strong>.
+                                        </li>
+                                    </ul>
+                                </div>
                             </div>
 
                             {/* Show Sender's Shipment Photos (1-3 photos) if available */}
@@ -319,6 +422,44 @@ export default function StoGoodsReceiptPage() {
                                 </TableBody>
                             </Table>
 
+                            {hasQtyMismatch && (
+                                <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-md p-3 text-sm text-red-800 dark:text-red-200 space-y-2">
+                                    <div className="flex items-start gap-2">
+                                        <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-red-600 dark:text-red-400" />
+                                        <div className="space-y-1 flex-1">
+                                            <p className="font-semibold">
+                                                Terdeteksi Selisih Jumlah Fisik pada {mismatchedItems.length} Produk
+                                            </p>
+                                            <ul className="list-disc pl-4 text-xs space-y-0.5">
+                                                {mismatchedItems.map((m) => (
+                                                    <li key={m.sto_item_id}>
+                                                        <span className="font-medium">
+                                                            {getProductInfo(m.sto_item_id)?.name || `Barang #${m.barang_id}`}
+                                                        </span>
+                                                        : Dikirim <strong>{m.qty_shipped}</strong>, Fisik Diterima <strong>{m.qty_received}</strong>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                            <p className="text-xs pt-1">
+                                                Penerimaan parsial tidak diizinkan. Tolak kiriman ini untuk mengembalikan seluruh stok ke gudang pengirim secara otomatis.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            variant="destructive"
+                                            size="sm"
+                                            onClick={handleOpenRejectDialog}
+                                            disabled={isProcessing}
+                                        >
+                                            <XCircle className="mr-1.5 h-4 w-4" />
+                                            Tolak &amp; Kembalikan ke Pengirim
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Optional Multi-Image Proof of Receipt (Max 3 Images: Camera or Device Storage) */}
                             <div className="pt-3 border-t border-slate-100">
                                 <TransactionMultiImageInput
@@ -337,16 +478,107 @@ export default function StoGoodsReceiptPage() {
                             </div>
                         </div>
 
-                        <DialogFooter>
-                            <Button variant="outline" onClick={() => setIsDetailOpen(false)} disabled={isProcessing}>
-                                Batal
+                        <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2">
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={handleOpenRejectDialog}
+                                disabled={isProcessing}
+                            >
+                                <XCircle className="mr-2 h-4 w-4" />
+                                Tolak Kiriman
                             </Button>
-                            <Button onClick={handleSubmitReceipt} disabled={isProcessing}>
-                                {isUploadingImage
+                            <div className="flex items-center justify-end gap-2">
+                                <Button variant="outline" onClick={() => setIsDetailOpen(false)} disabled={isProcessing}>
+                                    Batal
+                                </Button>
+                                <Button onClick={handleSubmitReceipt} disabled={isProcessing}>
+                                    {isUploadingImage
+                                        ? 'Mengunggah Foto...'
+                                        : receiveMutation.isPending
+                                            ? 'Memproses...'
+                                            : 'Konfirmasi Penerimaan'}
+                                </Button>
+                            </div>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+
+                {/* REJECT CONFIRMATION DIALOG */}
+                <Dialog open={isRejectDialogOpen} onOpenChange={(open) => !isProcessing && setIsRejectDialogOpen(open)}>
+                    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2 text-red-700 dark:text-red-400">
+                                <XCircle className="h-5 w-5" />
+                                Tolak Kiriman STO: {selectedSto?.document_number}
+                            </DialogTitle>
+                            <DialogDescription>
+                                Kiriman dari {selectedSto?.from_master_outlet?.name_outlet || selectedSto?.from_outlet} akan ditolak dan dikembalikan secara sistem.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-2">
+                            <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-md p-3 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
+                                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                                <p>
+                                    <strong>Perhatian:</strong> Menolak kiriman ini akan mengubah status STO menjadi <strong>REJECTED</strong> dan <strong>mengembalikan 100% saldo stok kiriman ke gudang pengirim ({selectedSto?.from_master_outlet?.name_outlet || selectedSto?.from_outlet})</strong> secara otomatis. Pengirim harus membuat ulang dokumen STO sesuai jumlah fisik yang benar.
+                                </p>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="sto-receipt-rejection-reason">
+                                    Alasan Penolakan <span className="text-red-600">*</span>
+                                </Label>
+                                <Textarea
+                                    id="sto-receipt-rejection-reason"
+                                    rows={3}
+                                    placeholder="Contoh: Jumlah fisik barang yang tiba hanya 5 pcs, sedangkan pada dokumen dikirim 10 pcs..."
+                                    value={rejectionReason}
+                                    onChange={(e) => setRejectionReason(e.target.value)}
+                                    disabled={isProcessing}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Wajib diisi minimal 10 karakter ({rejectionReason.trim().length}/10).
+                                </p>
+                            </div>
+
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <TransactionMultiImageInput
+                                    label="Foto Bukti Kondisi / Selisih Barang (Opsional — Maks. 3 Foto)"
+                                    helperText="Lampirkan foto fisik paket/barang yang menunjukkan selisih jumlah atau ketidaksesuaian kiriman sebagai bukti audit."
+                                    files={rejectionImageFiles}
+                                    onChange={setRejectionImageFiles}
+                                    maxImages={3}
+                                    slotLabels={[
+                                        'Foto 1 (Kondisi Paket)',
+                                        'Foto 2 (Jumlah Fisik Barang)',
+                                        'Foto 3 (Bukti Tambahan)',
+                                    ]}
+                                    disabled={isProcessing}
+                                />
+                            </div>
+                        </div>
+
+                        <DialogFooter className="gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setIsRejectDialogOpen(false)}
+                                disabled={isProcessing}
+                            >
+                                Kembali
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={handleConfirmReject}
+                                disabled={isProcessing || rejectionReason.trim().length < 10}
+                            >
+                                {isUploadingRejectImage
                                     ? 'Mengunggah Foto...'
-                                    : receiveMutation.isPending
-                                        ? 'Memproses...'
-                                        : 'Konfirmasi Penerimaan'}
+                                    : rejectMutation.isPending
+                                        ? 'Memproses Penolakan...'
+                                        : 'Ya, Tolak & Kembalikan Stok'}
                             </Button>
                         </DialogFooter>
                     </DialogContent>

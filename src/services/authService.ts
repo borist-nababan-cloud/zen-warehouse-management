@@ -538,6 +538,76 @@ export async function updateProfile(
 // ============================================
 
 /**
+ * Update the current authenticated user's full_name via SECURITY DEFINER RPC
+ */
+export async function updateOwnFullName(
+  fullName: string
+): Promise<ApiResponse<{ full_name: string }>> {
+  try {
+    const trimmed = fullName.trim().replace(/\s+/g, ' ')
+    const { data, error } = await supabase.rpc('update_own_full_name', {
+      p_full_name: trimmed,
+    })
+
+    if (error) throw error
+
+    const updatedName =
+      typeof (data as { full_name?: string } | null)?.full_name === 'string'
+        ? (data as { full_name: string }).full_name
+        : trimmed
+
+    return {
+      data: { full_name: updatedName },
+      error: null,
+      isSuccess: true,
+    }
+  } catch (error) {
+    return {
+      data: null,
+      error: error instanceof Error ? error.message : 'Gagal memperbarui nama lengkap',
+      isSuccess: false,
+    }
+  }
+}
+
+/**
+ * Fetch a map of { [uid]: full_name } from users_profile for document print signatures
+ */
+export async function getUsersFullNameMap(
+  userIds: Array<string | null | undefined>
+): Promise<Record<string, string>> {
+  const uniqueIds = Array.from(
+    new Set(
+      userIds
+        .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => id.trim())
+    )
+  )
+
+  if (uniqueIds.length === 0) return {}
+
+  try {
+    const { data, error } = await supabase
+      .from('users_profile')
+      .select('uid, full_name')
+      .in('uid', uniqueIds)
+
+    if (error || !data) return {}
+
+    const map: Record<string, string> = {}
+    data.forEach((row: { uid: string; full_name?: string | null }) => {
+      const cleanName = typeof row.full_name === 'string' ? row.full_name.trim() : ''
+      if (row.uid && cleanName) {
+        map[row.uid] = cleanName
+      }
+    })
+    return map
+  } catch {
+    return {}
+  }
+}
+
+/**
  * Subscribe to auth state changes
  * @param callback - Function to call on auth state change
  * @returns Unsubscribe function
