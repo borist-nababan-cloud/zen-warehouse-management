@@ -40,12 +40,14 @@ Aplikasi WHMS dapat diakses langsung melalui peramban web (*Google Chrome*, *Mic
   - Klik tombol **Ganti Mode Gelap** di bagian bawah sidebar untuk mengaktifkan tema malam (*River Stone Palette*) yang nyaman di mata untuk shift malam.
   - Klik kembali untuk beralih ke mode terang (*Zen Linen*). Pilihan tema tersimpan otomatis di perangkat Anda.
 * **Tutorial Aplikasi (Panduan Pengguna)**:
-  - Tersedia di bagian bawah sidebar (tepat di atas **Ubah Kata Sandi**) untuk seluruh pengguna.
+  - Tersedia di bagian bawah sidebar (tepat di atas **Akun Saya**) untuk seluruh pengguna.
   - Membuka panduan operasional WHMS terbaru langsung di dalam aplikasi lengkap dengan **Daftar Isi**, **Pencarian Topik**, dan tombol **Cetak Panduan**.
-* **Ubah Kata Sandi & Reset Kata Sandi Lupa**:
-  - Menu **Ubah Kata Sandi** tersedia di sidebar bawah untuk pengguna email & kata sandi.
-  - *Jika lupa kata sandi akun Email & Kata Sandi:* Hubungi **SUPERUSER (Role 8)** agar melakukan reset melalui tombol **Reset Sandi** pada menu **Manajemen Pengguna** (`/users`), lalu login menggunakan kata sandi sementara yang diberikan dan segera ganti melalui menu **Ubah Kata Sandi**.
-  - *Catatan:* Pengguna yang masuk via Google OAuth akan mendapatkan notifikasi bahwa kata sandi dikelola langsung melalui akun Google masing-masing (tidak memerlukan reset kata sandi lokal).
+* **Akun Saya (Nama Lengkap, Ubah Kata Sandi & Reset Sandi)**:
+  - Menu **Akun Saya** tersedia di sidebar bawah untuk seluruh pengguna yang login (baik melalui Email & Kata Sandi maupun Google Sign-In).
+  - Pada halaman **Akun Saya**, pengguna dapat memperbarui **Nama Lengkap (`full_name`)** akunnya masing-masing secara mandiri melalui tombol **Simpan Nama**. Nama lengkap ini otomatis ditampilkan pada blok tanda tangan cetakan **Purchase Order (PO)**, **Goods Receipt (GR)**, dan **Transfer Stok (STO)** (sementara kolom **Disetujui Oleh** dibiarkan kosong `( ................ )` untuk diisi manual saat dicetak).
+  - Pengguna akun Email & Kata Sandi juga dapat mengganti kata sandi pada halaman **Akun Saya**.
+  - *Jika lupa kata sandi akun Email & Kata Sandi:* Hubungi **SUPERUSER (Role 8)** agar melakukan reset melalui tombol **Reset Sandi** pada menu **Manajemen Pengguna** (`/users`), lalu login menggunakan kata sandi sementara yang diberikan dan segera ganti melalui menu **Akun Saya**.
+  - *Catatan:* Pengguna yang masuk via Google OAuth akan mendapatkan notifikasi bahwa kata sandi dikelola langsung melalui akun Google masing-masing (tidak memerlukan reset kata sandi lokal), namun tetap dapat memperbarui **Nama Lengkap**.
 
 ---
 
@@ -521,14 +523,15 @@ Fitur ini berfungsi sebagai langkah awal (*Pre-STO Request*, serupa dengan *Purc
    - Klik **Konfirmasi Pengiriman**. Stok pada **Outlet Pengirim langsung dipotong** untuk item yang dikirim dan status pengirim berubah menjadi **`SHIPPED`** (barang berstatus *In-Transit* menuju outlet penerima).
 2. **Kotak Persetujuan STO (`Transfer Stok (STO) > Penerimaan > Kotak Persetujuan STO`)**:
    - Setelah gudang pengirim melakukan *Pengiriman STO (Issue)* (`SHIPPED`), dokumen STO otomatis muncul di **Kotak Persetujuan STO** milik **Outlet Penerima**.
-   - Admin/pihak berwenang di Outlet Penerima memeriksa rincian STO serta **galeri foto bukti pengiriman (1–3 foto)** dari Outlet Pengirim lalu memilih:
+   - Admin/pihak berwenang di Outlet Penerima (**Role 6**) memeriksa rincian STO serta **galeri foto bukti pengiriman (1–3 foto)** dari Outlet Pengirim lalu memilih:
      - **Setujui Kiriman (`ACCEPTED`)**: Menyetujui pengiriman agar dapat diterima oleh gudang penerima.
-     - **Tolak Kiriman (`REJECTED`)**: Menolak pengiriman STO. Jika ditolak, sistem secara otomatis **mengembalikan (*reversal*) stok barang yang sebelumnya terpotong kembali ke saldo gudang Outlet Pengirim** secara utuh dan akurat.
+     - **Tolak Kiriman (`REJECTED`)**: Menolak pengiriman STO dengan menyertakan **Alasan Penolakan** wajib (minimal 10 karakter) dan foto bukti penolakan opsional (maks. 3 foto). Jika ditolak, sistem secara atomik **mengembalikan (*reversal*) seluruh stok barang yang sebelumnya terpotong kembali ke saldo gudang Outlet Pengirim** beserta jejak audit (`rejected_by`, `rejected_at`, `rejection_stage`, dan alasan).
 3. **Penerimaan STO / Goods Receipt (`Transfer Stok (STO) > Penerimaan > Penerimaan STO (Receipt)`)**:
-   - Staf gudang penerima membuka STO yang telah disetujui (`ACCEPTED`) dan mengklik **Terima Barang**.
+   - Staf gudang penerima (**Role 7**) membuka STO yang telah disetujui (`ACCEPTED`) dan mengklik **Terima Barang**.
    - Jika Outlet Pengirim melampirkan foto saat pengiriman, staf penerima dapat mengklik thumbnail atau tombol **Lihat Foto Pengirim (N)** untuk membuka galeri seluruh foto kondisi awal barang saat dikirim.
-   - Periksa kesesuaian kuantitas fisik barang yang tiba (*Strict Policy: kuantitas diterima wajib sama persis dengan kuantitas dikirim*).
-   - **Foto Bukti Penerimaan STO (Opsional - Maks. 3 Foto)**: Staf penerima dapat mengunggah hingga **3 foto** pada slot **Foto 1 (Kondisi Paket Tiba)**, **Foto 2 (Isi Barang / Cek Fisik)**, dan **Foto 3 (Tambahan)** menggunakan **Kamera Perangkat** atau **Galeri / File**.
+   - Periksa kesesuaian kuantitas fisik barang yang tiba (*Strict Policy: penerimaan sebagian tidak diizinkan; kuantitas diterima wajib sama persis dengan kuantitas dikirim*).
+   - **Penolakan saat Penerimaan Fisik (`Tolak Kiriman` oleh Role 7):** Apabila fisik atau kuantitas barang yang diterima di lapangan tidak sesuai dengan dokumen kiriman (misalnya kurang, rusak, atau salah item), staf gudang penerima dapat mengklik **Tolak Kiriman**, mengisi **Alasan Penolakan** (minimal 10 karakter), dan mengunggah **Foto Bukti Penolakan** (opsional, maks. 3 foto via kamera/galeri). Sistem otomatis menolak STO (`REJECTED`), **mengembalikan seluruh stok kiriman ke gudang Outlet Pengirim**, dan menampilkan riwayat penolakan serta foto bukti tersebut di **Daftar STO** maupun **Halaman Detail STO**.
+   - **Foto Bukti Penerimaan STO (Opsional - Maks. 3 Foto)**: Jika sesuai, staf penerima dapat mengunggah hingga **3 foto** pada slot **Foto 1 (Kondisi Paket Tiba)**, **Foto 2 (Isi Barang / Cek Fisik)**, dan **Foto 3 (Tambahan)** menggunakan **Kamera Perangkat** atau **Galeri / File**.
    - Klik **Konfirmasi Penerimaan**. Stok pada **Outlet Penerima resmi bertambah** dan status STO menjadi **`COMPLETED`**.
 4. **Melihat Perbandingan Multi-Foto Bukti STO (Pengirim vs Penerima)**:
    - Tersedia pada **Laporan Penerimaan STO**, **Ringkasan Laporan STO**, serta **Halaman Detail STO**.
@@ -614,11 +617,27 @@ Modul CRM menghubungkan tamu yang berkunjung ke website resmi Zen Family Spa den
    - Untuk Role 5, 8, 13, tersedia dropdown pemilih cabang untuk memantau chat di cabang mana pun.
 2. **Kategori Chat Reservasi**:
    - Menampilkan percakapan tamu yang memilih bantuan reservasi gerai (*RESERVASI*).
-3. **Fitur Kotak Obrolan (CrmChatBox)**:
+3. **Fitur Kotak Obrolan (`CrmChatBox`) & Balasan Cepat SOP Zen (8 Template)**:
    - **Notifikasi Pesan Baru**: Dilengkapi indikator badge pesan belum dibaca (*unread count*). Pada kasir desktop ZenSystem, penerimaan pesan ini memicu lonceng audio instan.
-   - **Balasan Cepat (Quick Replies)**: Template pesan standar perhotelan/spa untuk membalas salam dan pertanyaan ketersediaan slot dengan 1 klik.
+   - **Balasan Cepat SOP Zen (8 Template Terstandar)**: Tersedia seragam pada **Inbox Outlet (`CrmChatBox`)** maupun **WhatsApp Outlet** untuk membalas pertanyaan tamu dalam 1 klik:
+     1. **Sapaan Awal** — ucapan pembuka standar resepsionis cabang.
+     2. **Konfirmasi Format Reservasi** — formulir data reservasi otomatis menyertakan nama cabang aktif (`nama_outlet`).
+     3. **Konfirmasi Slot** — konfirmasi ketersediaan jadwal tamu.
+     4. **Lokasi Cabang** — otomatis mengisi alamat lengkap cabang beserta tautan Google Maps resmi.
+     5. **GC Sales** — informasi penjualan Gift Certificate (harga normal, promo Buy 6 Get 1 / Buy 10 Get 2, masa berlaku 120 hari, aturan GC Bandung & pemesanan ojek online) lengkap dengan nama cabang aktif.
+     6. **Cancel Booking** — pemberitahuan pembatalan sopan apabila melewati batas toleransi keterlambatan tanpa konfirmasi.
+     7. **Body Treatment Info** — ringkasan pilihan & durasi *Body Treatment* (*Hot Stone*, *The Royal Touch*, *Back Release*, *Secluded*, *Thai*, *Relaxing Sport*).
+     8. **Foot Treatment Info** — ringkasan pilihan & durasi *Foot Treatment* (*Foot Yoga*, *Reflexy Therapy*, *Indulgence Foot*, *Foot & Shoulder*, *Hot Stone Reflexy*).
    - **Tautan Langsung WhatsApp (Direct WhatsApp CTA)**: Jika tamu memerlukan koordinasi lanjut via ponsel, staf dapat mengklik tombol WhatsApp untuk membuka chat WhatsApp langsung ke nomor telepon tamu.
    - **Selesaikan Percakapan (Resolve Ticket)**: Klik tombol **Selesaikan** saat konsultasi reservasi telah tuntas untuk mengarsipkan percakapan.
+
+---
+
+### A2. WhatsApp Outlet (`CRM > WhatsApp Outlet`)
+> [!NOTE]
+> Dapat diakses oleh **Role 19 (Resepsionis Cabang)** untuk membalas chat WhatsApp cabang secara langsung, serta **Role 5, 8, 13, 16, 20** (sesuai izin outlet) untuk pemantauan dan koneksi perangkat.
+1. **Pairing QR WhatsApp Cabang**: Hubungkan nomor WhatsApp operasional cabang melalui pemindaian kode QR (*Scan QR*) agar status sesi menjadi `CONNECTED` (digunakan pula untuk pengiriman konfirmasi booking, pengingat kedatangan, dan pesan pembatalan otomatis).
+2. **Konsol Chat & 8 Balasan Cepat SOP Zen**: Resepsionis dapat menerima serta membalas chat WhatsApp tamu menggunakan **8 Template Balasan Cepat SOP Zen** yang sama persis dengan `Inbox Outlet`, sekaligus membuat booking 1-klik langsung dari jendela obrolan.
 
 ---
 
@@ -983,7 +1002,7 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
 
 ---
 
-## 9B. Modul POS (`POS > GC List`, `POS > Generate GC Compliment`, & `POS > Therapist Flow`)
+## 9B. Modul POS (`POS > Daftar Booking Tamu`, `POS > GC List`, `POS > Generate GC Compliment`, & `POS > Therapist Flow`)
 
 ### A. Daftar Gift Certificate (`POS > GC List`)
 > [!NOTE]
@@ -1061,6 +1080,25 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
    - **Sorotan Dual Kompetensi (Opsi W1):** Jika terapis Dual Kompetensi melayani tamu dari divisi pasangannya (misal tamu `RF` muncul di tab `BM` atau sebaliknya), kartu tamu ditandai **garis tepi putus-putus Indigo** disertai lencana tipe jasa (`BM` / `RF`).
    - **Penambahan Jeda pada `end_time` (`pos_tr_flow_settings`):** Jam selesai yang ditampilkan (`adjusted_end_time`) otomatis menambahkan **`+30 menit` (`RF`)** atau **`+60 menit` (`BM`)** untuk seluruh status transaksi (**`STARTED` maupun `PAID`**), dengan gaya huruf **tebal dan ukuran font diperbesar** agar mudah dipindai. Jam selesai asli dan detail item layanan **`BJ` / `BA`** (`produk_jasa_nama`) dapat dilihat pada tooltip maupun saat mengklik kotak tamu / tombol **`+N lagi`** untuk membuka **Modal Daftar Lengkap Tamu Terapis**.
    - **Tombol Pengaturan Buffer (Khusus Role 5, 8, 14, & 20):** Membuka modal **Pengaturan** untuk mengubah angka tambahan menit `RF` dan `BM` secara langsung ke tabel `pos_tr_flow_settings` tanpa perubahan kode program. **Role 14** terkunci khusus untuk outlet miliknya (beserta opsi reset ke pengaturan Global), sedangkan **Role 5, 8, & 20** dapat mengatur nilai per cabang maupun **Default Global (`ALL`)**.
+
+---
+
+### D. Daftar Booking Tamu (`POS > Daftar Booking`)
+> [!NOTE]
+> Menu **Daftar Booking Tamu** (`/pos/booking`) dapat diakses oleh **Role 19 (Resepsionis Cabang)** untuk pengelolaan penuh, serta **Role 5, 6, 8, 11, 13, 14, 15, 16, dan 20** dalam mode baca-saja (*read-only*). Role 6, 11, 14, 15, dan 19 terkunci ketat pada cabang tugasnya (`kode_outlet`).
+
+1. **Pencatatan & Penugasan Terapis Multi-Tamu:**
+   - Resepsionis cabang (**Role 19**) dapat mencatat reservasi baru, menyetujui permintaan *pre-confirmation* dari *Zen Members App*, mengubah data tamu, menugaskan atau mengganti terapis per tamu (**Assign Terapis**), serta memperbarui status kedatangan (**Konfirmasi**, **Tamu Datang**, **Selesai**, **Tidak Hadir**, atau **Batalkan**).
+2. **Pengingat Kedatangan via WhatsApp Outlet (`Reminder WA`):**
+   - Pada booking berstatus **Terkonfirmasi (`CONFIRMED`)**, klik **Reminder WA** untuk mengirim pengingat ke pemesan utama melalui nomor **WhatsApp Outlet** (tanpa fallback Fonnte pusat dan **tidak pernah mencantumkan nama/kode terapis**).
+   - Tersedia 3 preset pesan yang dapat diedit (**1 Jam Lagi**, **15 Menit Lagi**, dan **Follow-up Keterlambatan**) beserta jeda anti-spam 15 menit.
+3. **Pembatalan Booking & Pengiriman Pesan Pembatalan WhatsApp Otomatis:**
+   - Klik tombol **Batalkan** pada kartu booking untuk membuka modal **Konfirmasi Pembatalan Booking**.
+   - Sistem langsung memeriksa status koneksi **WhatsApp Outlet** cabang dan nomor WhatsApp pemesan utama:
+     - Jika WhatsApp Outlet berstatus `CONNECTED` dan nomor WA pemesan tersedia, opsi **"Kirim pesan pembatalan ke WhatsApp tamu"** aktif secara bawaan (*checked*) lengkap dengan pilihan 3 template cepat (**Umum**, **Terlambat / Tanpa Konfirmasi**, dan **Permintaan Tamu**) serta editor pratinjau pesan (maks. 2000 karakter, tanpa nama/kode terapis).
+     - Jika WhatsApp Outlet belum terhubung atau nomor WA pemesan kosong, sistem menampilkan pemberitahuan informatif dan **tetap mengizinkan proses pembatalan booking** tanpa memblokir operasional resepsionis.
+   - Saat tombol **Ya, Batalkan Booking** ditekan, sistem terlebih dahulu memperbarui status booking menjadi `CANCELLED`, lalu segera mengirim pesan pembatalan melalui **WhatsApp Outlet Bridge** (`send-booking-confirmation` mode `CANCELLATION`) secara non-blocking.
+   - Booking yang berhasil mengirimkan notifikasi pembatalan menampilkan badge **`WA Batal Terkirim`** beserta jam pengiriman pada kartu booking, dan seluruh pengiriman tercatat ke riwayat log serta ruang chat CRM cabang.
 
 ---
 
@@ -1146,9 +1184,9 @@ Seluruh laporan dilengkapi filter fleksibel rentang tanggal, pemilihan cabang, m
    - **Laporan Item Order STO 2 Sisi**:
      - `Penerimaan > Laporan Item Order STO`: Menampilkan rincian item order STO di mana cabang Anda bertindak sebagai **Outlet Penerima** (`to_outlet`).
      - `Pengiriman > Laporan Item Order STO`: Menampilkan rincian item order STO di mana cabang Anda bertindak sebagai **Outlet Pengirim** (`from_outlet`).
-   - **Laporan Order STO, Penerimaan STO, Daftar Item Penerimaan STO, & STO Dalam Transit**: Seluruhnya dilengkapi tombol **Cetak** pratinjau A4 resmi (`printReportA4`) dan **Ekspor CSV**. Khusus **Laporan Order STO**, rentang tanggal bawaan saat halaman dibuka adalah **7 hari terakhir** beserta tombol filter instan **Minggu Ini**, **Bulan Ini**, dan **Tahun Ini**.
-   - **Ringkasan Laporan STO (`Transfer Stok (STO) > Ringkasan Laporan STO`)**: Rekapitulasi volume dan nilai transfer per dokumen antar-cabang dengan filter default **7 hari terakhir** + tombol cepat **Minggu Ini / Bulan Ini / Tahun Ini**, tombol **Foto (N)** perbandingan Pengirim vs Penerima, **Cetak (A4)**, dan **Ekspor CSV**. Role **5, 8, 13** dapat memfilter semua outlet; Role **6, 10, 14** terkunci pada cabang sendiri; **Role 18 diblokir ketat**.
-   - **Ringkasan Items STO (`Transfer Stok (STO) > Ringkasan Items STO`)**: Rincian detail per item barang (SKU, Qty, Harga Satuan, Subtotal) untuk seluruh transfer stok masuk & keluar dengan filter identik (default **7 hari terakhir** + **Minggu Ini / Bulan Ini / Tahun Ini**), **Cetak (A4)**, dan **Ekspor CSV** (tanpa kolom aksi). Hak akses sama persis dengan *Ringkasan Laporan STO* (Role **5, 6, 8, 10, 13, 14**; Role 18 diblokir ketat).
+   - **Laporan Order STO, Penerimaan STO, Daftar Item Penerimaan STO, & STO Dalam Transit**: Seluruhnya dilengkapi tombol **Cetak** pratinjau A4 resmi (`printReportA4`) dan **Ekspor CSV**. Khusus **Laporan Order STO**, rentang tanggal bawaan saat halaman dibuka adalah **7 hari terakhir** beserta tombol filter instan **Minggu Ini**, **Bulan Ini**, dan **Tahun Ini**. Status penerima ditampilkan dengan warna pembeda semantik (status **`Ditolak` / `REJECTED`** ditandai warna peringatan/merah agar langsung terlihat).
+   - **Ringkasan Laporan STO (`Transfer Stok (STO) > Ringkasan Laporan STO`)**: Rekapitulasi volume dan nilai transfer per dokumen antar-cabang dengan filter default **7 hari terakhir** + tombol cepat **Minggu Ini / Bulan Ini / Tahun Ini**, indikator badge & sorotan baris warna peringatan untuk dokumen berstatus **`Ditolak` (`REJECTED`)**, tombol **Foto (N)** perbandingan Pengirim vs Penerima, **Cetak (A4)**, dan **Ekspor CSV**. Role **5, 8, 13** dapat memfilter semua outlet; Role **6, 10, 14** terkunci pada cabang sendiri; **Role 18 diblokir ketat**.
+   - **Ringkasan Items STO (`Transfer Stok (STO) > Ringkasan Items STO`)**: Rincian detail per item barang (SKU, Qty, Harga Satuan, Subtotal) untuk seluruh transfer stok masuk & keluar dengan filter identik (default **7 hari terakhir** + **Minggu Ini / Bulan Ini / Tahun Ini**), badge warna peringatan untuk item berstatus **`Ditolak` (`REJECTED`)**, **Cetak (A4)**, dan **Ekspor CSV** (tanpa kolom aksi). Hak akses sama persis dengan *Ringkasan Laporan STO* (Role **5, 6, 8, 10, 13, 14**; Role 18 diblokir ketat).
 8. **Laporan Pengadaan & Keuangan dengan Pratinjau Cetak A4 & Akses Role 14**:
    - **Pratinjau Cetak A4 Terpadu (`Cetak`)**: Tersedia pada **Laporan Pesanan (PO)**, **Laporan Penerimaan Supplier (GR)**, **Laporan PO Tertunda**, **Kinerja Pemasok**, **Laporan Faktur Pembelian** (kolom Outlet kini menampilkan `name_outlet`), dan **Laporan Umur Hutang (AP)**.
    - **Akses Role 14 (Manager Cabang)**: Role 14 dapat membuka 13 menu laporan lintas modul (**Kinerja Pemasok**, **Laporan Pesanan (PO)**, **Laporan Penerimaan Supplier**, **Laporan Item Order STO [Penerimaan & Pengiriman]**, **Laporan Penerimaan STO**, **Daftar Item Penerimaan STO**, **Ringkasan Laporan STO**, **Laporan Biaya & Hasil Produksi**, **Laporan Umur Hutang (AP)**, **Laporan Faktur Pembelian**, **Laporan Piutang STO**, dan **Laporan Arus Kas**) dengan data yang **selalu terkunci pada `kode_outlet` cabangnya sendiri**.
