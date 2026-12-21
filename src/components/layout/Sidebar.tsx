@@ -74,7 +74,8 @@ import {
   CalendarCheck,
   Star,
   PhoneCall,
-  Trophy
+  Trophy,
+  Mail
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ROLE_LABELS, type RoleId } from '@/types/database'
@@ -136,6 +137,7 @@ const navItems: NavItem[] = [
       { title: 'Live Report', path: '/pos-dashboard/live', icon: Activity, roleIds: [5, 8, 13] },
       { title: 'Periodic Report', path: '/pos-dashboard/periodic', icon: CalendarRange, roleIds: [5, 8, 13] },
       { title: 'Master Target', path: '/pos-dashboard/master-target', icon: Target, roleIds: [5, 8, 13] },
+      { title: 'Email Laporan Outlet', path: '/pos-dashboard/outlet-report-emails', icon: Mail, roleIds: [8, 13], strictRoles: true },
       // Submenu lama tetap dinonaktifkan / disembunyikan sesuai arahan:
       // { title: 'Keuangan', path: '/dashboard/financial', icon: DollarSign, roleIds: [5, 6, 8, 10] },
       // { title: 'Operasional', path: '/dashboard/operational', icon: Activity, roleIds: [5, 6, 8, 10] },

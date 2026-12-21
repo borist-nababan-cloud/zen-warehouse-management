@@ -1142,6 +1142,17 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
      - **`Rp {nominal}`** (lencana biru) untuk komisi nominal tetap.
      - **`0% (Tanpa Komisi)`** (lencana abu-abu netral) apabila menu tidak memiliki komisi.
 
+### F. Email Laporan Outlet (`POS Dashboard > Email Laporan Outlet`)
+> [!NOTE]
+> Menu **Email Laporan Outlet** (`/pos-dashboard/outlet-report-emails`) terkunci ketat (`strictRoles` + RLS PostgreSQL) **hanya untuk Role 8 (`SUPERUSER`) dan Role 13 (`Supervisor / Direksi`)**.
+
+1. **Fungsi Utama**:
+   - Mengelola daftar penerima email otomatis **Laporan Harian POS Per Outlet (H-1)** pada tabel `public.automation_outlet_email_recipients` yang dikirim oleh **n8n** setiap hari pukul **07:07 WIB** (terpisah penuh dari tabel `master_email` moderasi testimoni agar staf cabang tidak menerima notifikasi testimoni).
+2. **Fitur Pengelolaan**:
+   - **Filter Cepat**: Pilih cabang aktif (`SEMUA OUTLET` atau 1 cabang), status (`Aktif` / `Nonaktif`), tipe penerima (`TO` / `CC` / `BCC`), dan pencarian nama/email/jabatan.
+   - **Saklar Aktif Instan**: Geser saklar pada kolom **Aktif** untuk menyalakan atau mematikan pengiriman laporan cabang ke alamat email tertentu tanpa menghapus data.
+   - **Tambah / Ubah / Hapus**: Klik **Tambah Penerima** untuk mendaftarkan email baru (satu alamat email unik per cabang, dapat terdaftar di banyak cabang berbeda).
+
 ---
 
 ## 10. Keuangan & Akuntansi (Finance & Cash/Bank)

@@ -25,6 +25,7 @@ import { PeakHoursDashboardPage } from './pages/posdashboard/PeakHoursDashboardP
 import { PosLiveDashboardPage } from './pages/posdashboard/PosLiveDashboardPage'
 import { PosPeriodicDashboardPage } from './pages/posdashboard/PosPeriodicDashboardPage'
 import { MasterTargetPage } from './pages/posdashboard/MasterTargetPage'
+import { OutletReportEmailsPage } from './pages/posdashboard/OutletReportEmailsPage'
 import { GcListPage } from './pages/pos/GcListPage'
 import { GcComplimentPage } from './pages/pos/GcComplimentPage'
 import { TherapistFlowPage } from './pages/pos/TherapistFlowPage'
@@ -278,6 +279,16 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[5, 8, 13]}>
                 <MasterTargetPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* POS Dashboard - Email Laporan Outlet (Strict Role 8 & 13 ONLY) */}
+          <Route
+            path="/pos-dashboard/outlet-report-emails"
+            element={
+              <ProtectedRoute allowedRoles={[8, 13]} strictRoles>
+                <OutletReportEmailsPage />
               </ProtectedRoute>
             }
           />

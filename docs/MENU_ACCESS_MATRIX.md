@@ -2,7 +2,7 @@
 
 This document outlines the authoritative role-based access permissions for each menu item, group, and route in the **Zen Warehouse Management System (WHMS) & Backoffice** (`frontend\warehousemanagement`), synchronized with `src/components/layout/Sidebar.tsx` and `src/App.tsx`.
 
-*Last Updated: 14 Desember 2026*
+*Last Updated: 22 Desember 2026*
 
 ---
 
@@ -58,6 +58,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **Dashboard Utama** | `/dashboard` | `Warehouse` | **3, 4, 5, 6, 7, 8, 10, 20** (18) | Authenticated | Halaman beranda utama WHMS menampilkan metrik inventaris, ringkasan transaksi, dan indikator status stok. |
 | **Manajemen Pengguna** | `/users` | `Users` | **2, 6, 8** | `[2, 6, 8]` | Manajemen akun staf. Role 8 (Superuser) & Role 2 (Master HRD) dapat mengelola seluruh outlet & mengubah role (Role 2 tidak dapat menetapkan/mengubah akun Role 8). Role 6 (Admin Outlet) terbatas pada cabang sendiri untuk persetujuan akun operasional (Role 12). **Khusus Role 8 (SUPERUSER):** memiliki tombol **Reset Sandi** untuk mereset kata sandi akun Email & Kata Sandi melalui Edge Function `admin-reset-password` (tanpa SMTP) disertai pencabutan sesi aktif dan audit log `whm_password_reset_logs`. |
 | **Pengumuman & Push** | `/admin/announcements` | `Megaphone` | **8** *(Strict)* | `[8]` (`strictRoles`) | Broadcast pengumuman modul baru & Web Push Notification latar belakang (Android/iOS PWA/Desktop) serta riwayat pengumuman & statistik perangkat aktif. Eksklusif SUPERUSER Role ID 8 (tidak dapat di-bypass Role 18). Lonceng notifikasi In-App (`NotificationBell`) di header dapat diakses semua role terautentikasi. |
+| **POS Dashboard ▸ Email Laporan Outlet** | `/pos-dashboard/outlet-report-emails` | `Mail` | **8, 13** *(Strict)* | `[8, 13]` (`strictRoles`) | Pengelolaan daftar penerima email otomatis Laporan Harian POS per cabang (`public.automation_outlet_email_recipients`, dikirim oleh n8n setiap hari pukul **07:07 WIB** untuk data H-1, terpisah penuh dari `master_email` moderasi testimoni). Mendukung tambah/ubah/hapus, tipe `TO`/`CC`/`BCC`, filter cabang/status, dan toggle saklar `active`. **Akses terkunci ketat di UI, Route Guard, dan RLS PostgreSQL (`is_outlet_report_email_admin()`) hanya untuk Role 8 (`SUPERUSER`) dan Role 13 (`Supervisor / Direksi`).** |
 
 ---
 
@@ -310,6 +311,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **CRM Inbox Holding** | — | — | — | — | — | — | — | ✅ | ✅ | — | — | — | — | — | ✅ | — | — |
 | **Web Data CMS (Semua)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | ✅ | — | — |
 | **POS Dashboard (Live, Periodic, Master Target)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | — | — | — |
+| **POS Dashboard > Email Laporan Outlet** | — | — | — | — | — | — | — | ✅*(Strict)* | — | — | ✅*(Strict)* | — | — | — | — | — | — |
 | **HRD Evaluasi & Faults TR / KPI** | — | ✅*(All kecuali Buat Evaluasi & TR Faults)* | — | — | ✅*(All)* | ✅*(Laporan Cabang & Input/Laporan KPI Admin Cabang)* | — | ✅*(All)* | — | — | ✅*(Laporan & Master KPI)* | ✅*(Input, Laporan Cabang & Master/Transaksi KPI)* | ✅*(TR Evaluasi/Faults Cabang)* | ✅*(TR Master/Evaluasi/Faults)* | — | ✅*(Laporan Cabang)* | ✅*(Performa TR All)* |
 
 ---
