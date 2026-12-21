@@ -253,10 +253,10 @@ export function CrmChatBox({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
+              <h3 className="text-[17px] font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
                 {room.member_name}
               </h3>
-              <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+              <span className={`text-[13px] px-2 py-0.5 rounded-full font-medium ${
                 room.status === 'WAITING_STAFF' 
                   ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 animate-pulse'
                   : room.status === 'ACTIVE'
@@ -266,7 +266,7 @@ export function CrmChatBox({
                 {room.status === 'WAITING_STAFF' ? 'Menunggu Respons' : room.status === 'ACTIVE' ? 'Aktif' : 'Selesai'}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-xs text-[#7A7A6E] dark:text-[#A6A095] mt-0.5">
+            <div className="flex items-center gap-3 text-[13px] text-[#7A7A6E] dark:text-[#A6A095] mt-0.5">
               {room.kode_outlet && (
                 <span className="flex items-center gap-1 font-mono font-medium text-[#889D35]">
                   <Building2 className="w-3.5 h-3.5" /> Cabang {room.kode_outlet}
@@ -318,13 +318,13 @@ export function CrmChatBox({
       {/* Messages Scroll Area */}
       <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#FAF8F5] dark:bg-[#181814]">
         {loading ? (
-          <div className="flex items-center justify-center h-full text-sm text-[#7A7A6E]">
+          <div className="flex items-center justify-center h-full text-base text-[#7A7A6E]">
             Memuat percakapan...
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center text-[#7A7A6E] dark:text-[#A6A095] space-y-2">
             <MessageSquare className="w-8 h-8 text-[#D2C0A7]" />
-            <p className="text-sm">Belum ada pesan dalam percakapan ini.</p>
+            <p className="text-base">Belum ada pesan dalam percakapan ini.</p>
           </div>
         ) : (
           messages.map((msg) => {
@@ -337,20 +337,20 @@ export function CrmChatBox({
                 className={`flex flex-col ${isStaff ? 'items-end' : 'items-start'}`}
               >
                 {/* Sender Tag */}
-                <div className="flex items-center gap-1.5 text-[11px] text-[#7A7A6E] dark:text-[#A6A095] mb-1 px-1">
+                <div className="flex items-center gap-1.5 text-[13px] text-[#7A7A6E] dark:text-[#A6A095] mb-1 px-1">
                   {isBot ? (
                     <>
-                      <Bot className="w-3 h-3 text-[#889D35]" />
+                      <Bot className="w-3.5 h-3.5 text-[#889D35]" />
                       <span className="font-semibold text-[#889D35]">Zen Asisten (Bot)</span>
                     </>
                   ) : isStaff ? (
                     <>
-                      <Headphones className="w-3 h-3 text-emerald-600" />
+                      <Headphones className="w-3.5 h-3.5 text-emerald-600" />
                       <span className="font-semibold">{msg.sender_name} ({msg.sender_type === 'OUTLET_STAFF' ? 'Cabang' : 'Pusat'})</span>
                     </>
                   ) : (
                     <>
-                      <User className="w-3 h-3 text-sky-600" />
+                      <User className="w-3.5 h-3.5 text-sky-600" />
                       <span className="font-semibold">{msg.sender_name}</span>
                     </>
                   )}
@@ -360,7 +360,7 @@ export function CrmChatBox({
 
                 {/* Message Bubble */}
                 <div
-                  className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap shadow-sm ${
+                  className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-base leading-relaxed whitespace-pre-wrap shadow-sm ${
                     isStaff
                       ? 'bg-[#889D35] text-white rounded-br-xs'
                       : isBot
@@ -381,7 +381,7 @@ export function CrmChatBox({
       <div className="p-3 bg-white dark:bg-[#1f1f1a] border-t border-[#D2C0A7]/30 dark:border-[#38382E] space-y-2">
         {showQuickReplies && (
           <div className="rounded-xl border border-[#D2C0A7] dark:border-[#38382E] bg-[#F8F5F1] dark:bg-[#191914] p-2.5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
+            <div className="flex items-center justify-between text-sm font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
               <span>Balasan Cepat SOP Zen</span>
               <button
                 type="button"
@@ -400,12 +400,12 @@ export function CrmChatBox({
                     setInputText(qr.text)
                     setShowQuickReplies(false)
                   }}
-                  className="rounded-lg border border-[#D2C0A7]/70 dark:border-[#38382E] bg-white dark:bg-[#22221B] px-2.5 py-1.5 text-left text-xs hover:border-[#889D35] transition-colors"
+                  className="rounded-lg border border-[#D2C0A7]/70 dark:border-[#38382E] bg-white dark:bg-[#22221B] px-2.5 py-1.5 text-left text-[13px] hover:border-[#889D35] transition-colors"
                 >
                   <p className="font-semibold text-[#5E6D24] dark:text-[#9BB33B]">
                     {qr.label}
                   </p>
-                  <p className="truncate text-[11px] text-[#3C3C32]/75 dark:text-[#EBE6DF]/75">
+                  <p className="truncate text-[13px] text-[#3C3C32]/75 dark:text-[#EBE6DF]/75">
                     {qr.text}
                   </p>
                 </button>
@@ -437,7 +437,7 @@ export function CrmChatBox({
               }
             }}
             placeholder="Ketik balasan untuk tamu... (Enter untuk kirim, Shift+Enter baris baru)"
-            className="flex-1 min-h-[40px] max-h-44 overflow-y-auto resize-none bg-[#F8F5F1] dark:bg-[#25251e] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-lg px-3.5 py-2 text-sm text-[#3C3C32] dark:text-[#EBE6DF] placeholder:text-[#A6A095] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
+            className="flex-1 min-h-[40px] max-h-44 overflow-y-auto resize-none bg-[#F8F5F1] dark:bg-[#25251e] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-lg px-3.5 py-2 text-base text-[#3C3C32] dark:text-[#EBE6DF] placeholder:text-[#A6A095] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
           />
           <Button
             type="button"

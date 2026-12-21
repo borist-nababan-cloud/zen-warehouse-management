@@ -11,6 +11,7 @@ import {
   CreateHrdReportKpiPayload,
   HrdPayrollDetailItem,
   HrdPayrollAttendance,
+  HrdOutletPayrollPeriodOption,
   HrdTherapistTreatmentSummary,
   HrdTherapistGuestRatingItem,
   HrdTherapistGuestRatingSummary,
@@ -305,30 +306,65 @@ async function updateEvaluationInTables<TResult>(
   return updatedHeader as TResult;
 }
 
+const PAYROLL_PERIOD_CODE_REGEX = /(\d{10})$/;
+const STRICT_PAYROLL_PERIOD_CODE_REGEX = /^\d{10}$/;
+
+function extractPayrollPeriodCode(periodStr?: string | null): string | null {
+  const cleaned = String(periodStr || '').trim();
+  if (!cleaned) return null;
+  const match = cleaned.match(PAYROLL_PERIOD_CODE_REGEX);
+  return match ? match[1] : cleaned;
+}
+
+function comparePayrollPeriodCodesDesc(a: string, b: string): number {
+  const aIsStrict = STRICT_PAYROLL_PERIOD_CODE_REGEX.test(a);
+  const bIsStrict = STRICT_PAYROLL_PERIOD_CODE_REGEX.test(b);
+  if (aIsStrict && bIsStrict) return b.localeCompare(a);
+  if (aIsStrict) return -1;
+  if (bIsStrict) return 1;
+  return b.localeCompare(a);
+}
+
 async function fetchPayrollPeriodsFromTable(
   table: 'hrd_report_tr' | 'hrd_report_kpi',
   outletCode?: string
 ): Promise<string[]> {
-  let query = supabase
-    .from(table)
-    .select('payrollperiode')
-    .not('payrollperiode', 'is', null)
-    .order('payrollperiode', { ascending: false });
+  const PAGE_SIZE = 1000;
+  const uniquePeriods = new Set<string>();
+  let from = 0;
 
-  if (outletCode && outletCode !== 'ALL') {
-    query = query.eq('kode_outlet', outletCode);
+  while (true) {
+    let query = supabase
+      .from(table)
+      .select('payrollperiode')
+      .not('payrollperiode', 'is', null)
+      .order('payrollperiode', { ascending: false })
+      .order('uid', { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (outletCode && outletCode !== 'ALL') {
+      query = query.eq('kode_outlet', outletCode);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.warn(`Error fetching payroll periods from ${table}:`, error);
+      return Array.from(uniquePeriods).sort(comparePayrollPeriodCodesDesc);
+    }
+
+    const rows = data || [];
+    for (const r of rows as Array<{ payrollperiode?: string | null }>) {
+      const code = extractPayrollPeriodCode(r.payrollperiode);
+      if (code) {
+        uniquePeriods.add(code);
+      }
+    }
+
+    if (rows.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
   }
 
-  const { data, error } = await query;
-  if (error) {
-    console.warn(`Error fetching payroll periods from ${table}:`, error);
-    return [];
-  }
-
-  const uniquePeriods = Array.from(
-    new Set((data || []).map((r: any) => r.payrollperiode).filter(Boolean))
-  );
-  return uniquePeriods as string[];
+  return Array.from(uniquePeriods).sort(comparePayrollPeriodCodesDesc);
 }
 
 interface EvaluationListFilters {
@@ -410,7 +446,12 @@ async function fetchEvaluationsListFromTable<T>(
     query = query.eq('kode_outlet', filters.outletCode);
   }
   if (filters?.payrollperiode && filters.payrollperiode !== 'ALL') {
-    query = query.eq('payrollperiode', filters.payrollperiode);
+    const rawPeriod = filters.payrollperiode.trim();
+    if (STRICT_PAYROLL_PERIOD_CODE_REGEX.test(rawPeriod)) {
+      query = query.like('payrollperiode', `%${rawPeriod}`);
+    } else {
+      query = query.eq('payrollperiode', rawPeriod);
+    }
   }
   if (filters?.kodekaryawan && filters.kodekaryawan !== 'ALL') {
     query = query.eq('kodekaryawan', filters.kodekaryawan);
@@ -817,13 +858,22 @@ export const hrdEvaluationService = {
     const cleanPeriod = (payrollperiode || '').trim();
     if (!cleanKode || !cleanPeriod) return [];
 
-    const { data, error } = await supabase
+    const periodCode = extractPayrollPeriodCode(cleanPeriod);
+
+    let query = supabase
       .from('hrd_report_tr')
       .select(
         'uid, kode_report, tanggal_report, kode_outlet, kodekaryawan, payrollperiode, total_pengurang, nilai_total, kesimpulan, nilai_guest, rekap_kehadiran, total_treatment, total_by_request, catatan_auto, created_by, created_at, update_by, update_at'
       )
-      .eq('kodekaryawan', cleanKode)
-      .eq('payrollperiode', cleanPeriod)
+      .eq('kodekaryawan', cleanKode);
+
+    if (periodCode && STRICT_PAYROLL_PERIOD_CODE_REGEX.test(periodCode)) {
+      query = query.like('payrollperiode', `%${periodCode}`);
+    } else {
+      query = query.eq('payrollperiode', cleanPeriod);
+    }
+
+    const { data, error } = await query
       .order('update_at', { ascending: false })
       .order('created_at', { ascending: false });
 
@@ -933,6 +983,18 @@ export const hrdEvaluationService = {
   // ==========================================
   // 7. PAYROLL & FAULTS INTEGRATION FOR EVALUATION
   // ==========================================
+  extractPayrollPeriodCode(periodStr?: string | null): string | null {
+    return extractPayrollPeriodCode(periodStr);
+  },
+
+  formatPayrollPeriodLabel(periodStr?: string | null): string {
+    if (!periodStr || periodStr === 'ALL') return 'SEMUA PERIODE PAYROLL';
+    const code = extractPayrollPeriodCode(periodStr) || periodStr.trim();
+    const parsed = this.parsePayrollPeriod(code);
+    if (!parsed) return code;
+    return `${parsed.startDate} s/d ${parsed.endDate} (${code})`;
+  },
+
   parsePayrollPeriod(periodStr: string): { startDate: string; endDate: string } | null {
     if (!periodStr) return null;
     const match = periodStr.match(/(\d{4})(\d{2})(\d{2})(\d{2})$/);
@@ -967,19 +1029,33 @@ export const hrdEvaluationService = {
   async getTherapistPayrolls(kodekaryawan: string, limit: number = 5): Promise<HrdPayrollDetailItem[]> {
     if (!kodekaryawan) return [];
 
+    // Over-fetch slightly and deduplicate by payrollperiode (keeping latest revision)
+    const fetchLimit = Math.max(limit * 3, 15);
     const { data, error } = await supabase
       .from('ot_hrd_karyawan_payroll_details')
-      .select('id, payrollperiode, kode_outlet, kodekaryawan, payroll_data')
+      .select('id, payrollperiode, kode_outlet, kodekaryawan, payroll_data, local_autonum, updated_at')
       .eq('kodekaryawan', kodekaryawan)
       .order('payrollperiode', { ascending: false })
-      .limit(limit);
+      .order('local_autonum', { ascending: false, nullsFirst: false })
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .limit(fetchLimit);
 
     if (error) {
       console.warn('Error fetching therapist payroll details:', error);
       return [];
     }
 
-    return (data || []).map((row: any) => {
+    const seenPeriods = new Set<string>();
+    const uniqueRows: any[] = [];
+    for (const row of data || []) {
+      const periodKey = String(row.payrollperiode || '').trim();
+      if (!periodKey || seenPeriods.has(periodKey)) continue;
+      seenPeriods.add(periodKey);
+      uniqueRows.push(row);
+      if (uniqueRows.length >= limit) break;
+    }
+
+    return uniqueRows.map((row: any) => {
       const dates = this.parsePayrollPeriod(row.payrollperiode);
       const pd = row.payroll_data || {};
       const attendance: HrdPayrollAttendance = {
@@ -1004,6 +1080,140 @@ export const hrdEvaluationService = {
         endDate: dates?.endDate,
       };
     });
+  },
+
+  async getOutletPayrollPeriods(
+    outletCode: string,
+    limit: number = 5
+  ): Promise<HrdOutletPayrollPeriodOption[]> {
+    const cleanOutlet = String(outletCode || '').trim();
+    if (!cleanOutlet || cleanOutlet === 'ALL' || limit <= 0) return [];
+
+    const PAGE_SIZE = 1000;
+    const collectPeriods = async (useOutletPrefix: boolean): Promise<Map<string, string>> => {
+      const periodMap = new Map<string, string>();
+      let from = 0;
+
+      while (true) {
+        let query = supabase
+          .from('ot_hrd_karyawan_payroll_details')
+          .select('payrollperiode')
+          .eq('kode_outlet', cleanOutlet)
+          .order('payrollperiode', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (useOutletPrefix) {
+          query = query.like('payrollperiode', `PYZ.${cleanOutlet}.%`);
+        } else {
+          query = query.not('payrollperiode', 'is', null);
+        }
+
+        const { data, error } = await query;
+        if (error) {
+          console.warn(
+            `Error fetching outlet payroll periods for ${cleanOutlet} (prefix=${useOutletPrefix}):`,
+            error
+          );
+          break;
+        }
+
+        const rows = (data || []) as Array<{ payrollperiode?: string | null }>;
+        for (const row of rows) {
+          const rawPeriod = String(row.payrollperiode || '').trim();
+          if (!rawPeriod) continue;
+          const periodCode = extractPayrollPeriodCode(rawPeriod);
+          if (!periodCode) continue;
+          if (!periodMap.has(periodCode)) {
+            periodMap.set(periodCode, rawPeriod);
+          }
+        }
+
+        if ((useOutletPrefix && periodMap.size >= limit) || rows.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
+      }
+
+      return periodMap;
+    };
+
+    // Primary path: prefer branch's own PYZ.<outlet>. prefix to avoid transfer prefixes
+    let periodMap = await collectPeriods(true);
+    // Fallback path: if outlet uses a non-standard prefix
+    if (periodMap.size === 0) {
+      periodMap = await collectPeriods(false);
+    }
+
+    return Array.from(periodMap.entries())
+      .sort((a, b) => comparePayrollPeriodCodesDesc(a[0], b[0]))
+      .slice(0, limit)
+      .map(([periodCode, payrollperiode]) => {
+        const dates = this.parsePayrollPeriod(payrollperiode);
+        return {
+          payrollperiode,
+          periodCode,
+          startDate: dates?.startDate,
+          endDate: dates?.endDate,
+        };
+      });
+  },
+
+  async getEmployeePayrollByPeriod(
+    kodekaryawan: string,
+    payrollperiode: string
+  ): Promise<HrdPayrollDetailItem | null> {
+    const cleanKode = String(kodekaryawan || '').trim();
+    const cleanPeriod = String(payrollperiode || '').trim();
+    if (!cleanKode || !cleanPeriod) return null;
+
+    const periodCode = extractPayrollPeriodCode(cleanPeriod);
+
+    let query = supabase
+      .from('ot_hrd_karyawan_payroll_details')
+      .select('id, payrollperiode, kode_outlet, kodekaryawan, payroll_data, local_autonum, updated_at')
+      .eq('kodekaryawan', cleanKode);
+
+    if (periodCode && STRICT_PAYROLL_PERIOD_CODE_REGEX.test(periodCode)) {
+      query = query.like('payrollperiode', `%${periodCode}`);
+    } else {
+      query = query.eq('payrollperiode', cleanPeriod);
+    }
+
+    const { data, error } = await query
+      .order('local_autonum', { ascending: false, nullsFirst: false })
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .limit(1);
+
+    if (error) {
+      console.warn('Error fetching employee payroll detail for period:', error);
+      return null;
+    }
+
+    const row: any = data && data.length > 0 ? data[0] : null;
+    if (!row) return null;
+
+    const dates = this.parsePayrollPeriod(row.payrollperiode);
+    const pd = row.payroll_data || {};
+    const attendance: HrdPayrollAttendance = {
+      halpa: Number(pd.halpa) || 0,
+      hcuti: Number(pd.hcuti) || 0,
+      hlate1: Number(pd.hlate1) || 0,
+      hlate2: Number(pd.hlate2) || 0,
+      hsakit: Number(pd.hsakit) || 0,
+      hunder: Number(pd.hunder) || 0,
+      hitidakabsen: Number(pd.hitidakabsen) || 0,
+      hitidakmasuk: Number(pd.hitidakmasuk) || 0,
+    };
+
+    return {
+      id: row.id,
+      payrollperiode: row.payrollperiode,
+      kode_outlet: row.kode_outlet,
+      kodekaryawan: row.kodekaryawan,
+      payroll_data: pd,
+      attendance,
+      startDate: dates?.startDate,
+      endDate: dates?.endDate,
+    };
   },
 
   async getTherapistFaultsByDateRange(

@@ -29,7 +29,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **17** | `member` | Pelanggan / Tamu | ❌ Blocked | Public Web Member (Public static website only, strictly blocked from WHM) |
 | **18** | `web_admin` | Web Admin | ✅ Active | Digital Media & Content Administrator (Full access to Web Data CMS, CRM chats, POS Master Menu lintas cabang, and WHM modules) |
 | **19** | `reception` | Resepsionis Cabang | ✅ Active | Branch Receptionist / Front Office (CRM Inbox Outlet, live reservation chats for assigned branch, POS GC List, POS Therapist Flow, dan pengelola penuh POS > Booking cabang) |
-| **20** | `IT-SUPPORT` | IT Support | ✅ Active | IT Support & Operational Systems (Dashboard Utama, POS GC List, POS Therapist Flow & CRM Guest Rating Report multi-outlet) |
+| **20** | `IT-SUPPORT` | IT Support | ✅ Active | IT Support & Operational Systems (Dashboard Utama, POS GC List, POS Therapist Flow, CRM Guest Rating Report, & HRD Performa TR multi-outlet) |
 
 ---
 
@@ -241,7 +241,7 @@ This document outlines the authoritative role-based access permissions for each 
 
 
 ### 3.13. HRD (Evaluasi Kinerja & Pelanggaran Terapis)
-**Grup Akses Sidebar:** Master HRD (2), Finance (5), Outlet Admin (6), SUPERUSER (8), Supervisor / Direksi (13), Auditor (14), Evaluator Holding (15), HR / Evaluator TR (16), Resepsionis (19)
+**Grup Akses Sidebar:** Master HRD (2), Finance (5), Outlet Admin (6), SUPERUSER (8), Supervisor / Direksi (13), Auditor (14), Evaluator Holding (15), HR / Evaluator TR (16), Resepsionis (19), IT Support (20)
 
 | Submenu | Path / Route | Icon | Sidebar Role IDs | Route Guard (`App.tsx`) | Deskripsi & Batasan Akses |
 |:---|:---|:---:|:---:|:---:|:---|
@@ -250,6 +250,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **Variabel Evaluasi TR** | `/hrd/tr-variabel` | `ListChecks` | **2, 8, 16** | `[2, 8, 16]` | Master variabel indikator penilaian yang dikelompokkan per kategori master. Variabel aktif otomatis tampil saat evaluator mengisi form penilaian terapis. |
 | **Buat Evaluasi TR** | `/hrd/tr-buat-evaluasi` | `UserCheck` | **8, 15, 16** | `[8, 15, 16]` | Formulir evaluasi terapis (departemen `TR` / `TB` aktif). Alur kerja: Filter Outlet $\rightarrow$ Pilih Terapis $\rightarrow$ Tampilkan Foto Terapis (`ot_hrd_karyawan_info.foto_url`) $\rightarrow$ Intip 3 evaluasi terakhir $\rightarrow$ Skor variabel 1–10 (default 5) & catatan $\rightarrow$ Kalkulasi otomatis skor rata-rata $\rightarrow$ Catatan kesimpulan $\rightarrow$ Simpan. **Khusus Role 15:** dropdown outlet terkunci/difilter ketat hanya pada cabangnya sendiri (`user.kode_outlet`). Role 8 & 16 dapat memilih seluruh outlet. |
 | **Lap. Evaluasi** | `/hrd/tr-laporan` | `FileText` | **2, 5, 6, 8, 13, 14, 15, 16** | `[2, 5, 6, 8, 13, 14, 15, 16]` | Laporan rekapitulasi evaluasi terapis per periode payroll (`hrd_report_tr.payrollperiode`). **Seluruh role dapat melihat laporan seluruh cabang (tidak dibatasi kode outlet).** Alur: Langkah 1 Pilih Outlet (spesifik atau SEMUA OUTLET) $\rightarrow$ Langkah 2 Pilih Periode Payroll $\rightarrow$ Tampilkan data ke grid (termasuk foto terapis, kode & ID, pengurang, nilai total, kesimpulan, update by & at). Modal Lihat Rincian menyajikan header identitas terapis & foto resmi (`ot_hrd_karyawan_info.foto_url`), rincian nilai variabel (`hrd_report_tr_detail`), riwayat pelanggaran SOP (`hrd_tr_faults`), serta tombol cetak lembar evaluasi A4 dan cetak rekapitulasi laporan A4. |
+| **Performa TR** | `/hrd/tr-performa` | `Trophy` | **2, 5, 6, 8, 13, 14, 15, 16, 20** *(Strict)* | `[2, 5, 6, 8, 13, 14, 15, 16, 20]` (`strictRoles`) | Peringkat **Best Performa** & **Worst Performa** terapis (`Top/Bottom 5 | 10 | 20`, tanpa opsi *Semua*) dari `hrd_report_tr`. Mendukung filter cabang, periode payroll 10 digit, departemen (`Semua` / `TR` / `TB`), dan pencarian cepat; 4 kategori tampilan (**Performance** — *Best* wajib `Rekap Absensi 100%`, *Worst* mencakup semua absensi; **Treatment**; **Request** berbasis jumlah `total_by_request` + `%`; **Guest Rating** `> 0`); podium Top 3 / 3 Prioritas Pembinaan; modal rincian & cetak lembar individual; serta **Cetak Laporan A4** (tanpa Ekspor CSV). **Khusus Role 6, 14, 15:** terkunci ketat pada cabang sendiri (`user.kode_outlet`). Role `2, 5, 8, 13, 16, 20` dapat melihat lintas cabang (`SEMUA OUTLET`). |
 | **Master Faults** | `/hrd/master-faults` | `ShieldAlert` | **2, 5, 8, 15, 16** | `[2, 5, 8, 15, 16]` | Katalog standar jenis kesalahan dan demerit points terapis (kategori Ringan, Sedang, Berat). Grid menampilkan nama penginput terakhir (`users_profile.full_name`) dan timestamp update. Modal Tambah/Edit. |
 | **TR Faults** | `/hrd/tr-faults` | `AlertCircle` | **5, 8, 14, 15, 16** | `[5, 8, 14, 15, 16]` | Formulir pencatatan insiden kesalahan terapis harian. Role yang berwenang: Finance (5), Superuser (8), Manager Cabang (14), Evaluator Cabang (15), dan HR Holding (16). **Khusus Role 14 & 15:** dropdown outlet difilter dan terkunci ketat hanya pada cabang miliknya (`user.kode_outlet`). Role 5, 8, 16 dapat memilih seluruh outlet. (Akses Role 19 / Resepsionis telah dicabut). |
 | **Report TR Faults** | `/hrd/report-tr-faults` | `FileWarning` | **2, 5, 6, 8, 13, 14, 15, 16, 19** | `[2, 5, 6, 8, 13, 14, 15, 16, 19]` | Laporan audit rekapitulasi pelanggaran terapis. Filter tanggal, kategori, dan cabang. **Khusus Role 6, 14, 15 & 19:** terkunci ketat pada cabang sendiri (`user.kode_outlet`). Role 2, 5, 8, 13, 16 dapat memfilter seluruh outlet secara nasional. Dilengkapi kartu metrik, ekspor CSV, dan cetak. |
@@ -309,7 +310,7 @@ This document outlines the authoritative role-based access permissions for each 
 | **CRM Inbox Holding** | — | — | — | — | — | — | — | ✅ | ✅ | — | — | — | — | — | ✅ | — | — |
 | **Web Data CMS (Semua)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | ✅ | — | — |
 | **POS Dashboard (Live, Periodic, Master Target)** | — | — | — | — | ✅ | — | — | ✅ | — | — | ✅ | — | — | — | — | — | — |
-| **HRD Evaluasi & Faults TR / KPI** | — | ✅*(All kecuali Buat Evaluasi & TR Faults)* | — | — | ✅*(All)* | ✅*(Laporan Cabang & Input/Laporan KPI Admin Cabang)* | — | ✅*(All)* | — | — | ✅*(Laporan & Master KPI)* | ✅*(Input, Laporan Cabang & Master/Transaksi KPI)* | ✅*(TR Evaluasi/Faults Cabang)* | ✅*(TR Master/Evaluasi/Faults)* | — | ✅*(Laporan Cabang)* | — |
+| **HRD Evaluasi & Faults TR / KPI** | — | ✅*(All kecuali Buat Evaluasi & TR Faults)* | — | — | ✅*(All)* | ✅*(Laporan Cabang & Input/Laporan KPI Admin Cabang)* | — | ✅*(All)* | — | — | ✅*(Laporan & Master KPI)* | ✅*(Input, Laporan Cabang & Master/Transaksi KPI)* | ✅*(TR Evaluasi/Faults Cabang)* | ✅*(TR Master/Evaluasi/Faults)* | — | ✅*(Laporan Cabang)* | ✅*(Performa TR All)* |
 
 ---
 

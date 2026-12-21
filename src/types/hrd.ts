@@ -167,6 +167,13 @@ export interface HrdPayrollDetailItem {
   endDate?: string;
 }
 
+export interface HrdOutletPayrollPeriodOption {
+  payrollperiode: string; // Full branch payrollperiode e.g. 'PYZ.101.2026102120'
+  periodCode: string;     // Normalized 10-digit code e.g. '2026102120'
+  startDate?: string;
+  endDate?: string;
+}
+
 export interface HrdTherapistTreatmentSummary {
   totalTreatment: number;
   totalByRequest: number;

@@ -68,6 +68,32 @@ function formatRupiah(value: number): string {
   }).format(value || 0)
 }
 
+function formatKomisi(typeKomisi: number, valueKomisi: number): {
+  label: string
+  className: string
+} {
+  const val = Number(valueKomisi) || 0
+  if (val <= 0) {
+    return {
+      label: '0% (Tanpa Komisi)',
+      className:
+        'bg-stone-100 text-stone-600 border-stone-200 dark:bg-[#2F2F26] dark:text-[#A6A095] dark:border-[#38382E]',
+    }
+  }
+  if (typeKomisi === 1) {
+    return {
+      label: formatRupiah(val),
+      className:
+        'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
+    }
+  }
+  return {
+    label: `${val}%`,
+    className:
+      'bg-[#889D35]/15 text-[#6E8027] border-[#889D35]/30 dark:bg-[#9BB33B]/20 dark:text-[#9BB33B] dark:border-[#9BB33B]/40',
+  }
+}
+
 function formatDateId(dateStr: string | null, withTime = false): string {
   if (!dateStr) return '—'
   try {
@@ -581,6 +607,9 @@ export function PosMasterMenuPage() {
                   <TableHead className="font-semibold text-[#3C3C32] dark:text-[#EBE6DF] text-right">
                     Harga Cabang
                   </TableHead>
+                  <TableHead className="font-semibold text-[#3C3C32] dark:text-[#EBE6DF] text-center">
+                    Komisi
+                  </TableHead>
                   <TableHead className="font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
                     Tautan Web Service
                   </TableHead>
@@ -599,7 +628,7 @@ export function PosMasterMenuPage() {
                 {menusQuery.isLoading ? (
                   <TableRow>
                     <TableCell
-                      colSpan={showOutletColumn ? 9 : 8}
+                      colSpan={showOutletColumn ? 10 : 9}
                       className="text-center py-12 text-sm text-[#3C3C32]/60 dark:text-[#A6A095]"
                     >
                       Memuat daftar Master Menu POS...
@@ -608,7 +637,7 @@ export function PosMasterMenuPage() {
                 ) : menusQuery.isError ? (
                   <TableRow>
                     <TableCell
-                      colSpan={showOutletColumn ? 9 : 8}
+                      colSpan={showOutletColumn ? 10 : 9}
                       className="text-center py-12 text-sm text-red-600 dark:text-red-400"
                     >
                       Gagal memuat data Master Menu POS. Silakan coba segarkan data.
@@ -617,7 +646,7 @@ export function PosMasterMenuPage() {
                 ) : paginatedRows.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={showOutletColumn ? 9 : 8}
+                      colSpan={showOutletColumn ? 10 : 9}
                       className="text-center py-12 text-sm text-[#3C3C32]/60 dark:text-[#A6A095]"
                     >
                       Tidak ada data menu POS yang sesuai dengan filter.
@@ -710,6 +739,17 @@ export function PosMasterMenuPage() {
                             Sync: {formatDateId(row.last_price_date)}
                           </div>
                         )}
+                      </TableCell>
+
+                      <TableCell className="text-center whitespace-nowrap">
+                        {(() => {
+                          const komisiBadge = formatKomisi(row.type_komisi, row.value_komisi)
+                          return (
+                            <Badge variant="outline" className={komisiBadge.className}>
+                              {komisiBadge.label}
+                            </Badge>
+                          )
+                        })()}
                       </TableCell>
 
                       <TableCell>
@@ -879,6 +919,23 @@ export function PosMasterMenuPage() {
                     <span className="font-bold text-sm text-[#3C3C32] dark:text-[#EBE6DF] shrink-0">
                       {formatRupiah(editingRow.harga)}
                     </span>
+                  </div>
+
+                  <div className="pt-1 border-t border-[#D2C0A7]/50 dark:border-[#38382E] flex items-center justify-between gap-2">
+                    <span className="text-[#3C3C32]/70 dark:text-[#A6A095]">
+                      Komisi Terapis (Baca-Saja):
+                    </span>
+                    {(() => {
+                      const komisiBadge = formatKomisi(
+                        editingRow.type_komisi,
+                        editingRow.value_komisi
+                      )
+                      return (
+                        <Badge variant="outline" className={komisiBadge.className}>
+                          {komisiBadge.label}
+                        </Badge>
+                      )
+                    })()}
                   </div>
                 </div>
 

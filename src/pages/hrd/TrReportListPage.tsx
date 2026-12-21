@@ -119,24 +119,36 @@ export function TrReportListPage() {
 
   // 2. Fetch Payroll Periods when Outlet changes or on initial load
   useEffect(() => {
+    let isCancelled = false;
+
     const fetchPeriods = async () => {
       try {
         setLoadingPeriods(true);
         const periods = await hrdEvaluationService.getPayrollPeriods(selectedOutlet);
+        if (isCancelled) return;
         setPayrollPeriods(periods);
 
-        // Auto select the latest period if available and currently 'ALL'
-        if (periods.length > 0 && selectedPeriod === 'ALL') {
-          setSelectedPeriod(periods[0]);
-        }
+        // Preserve selected 10-digit period if available in the outlet; otherwise select latest
+        setSelectedPeriod((prev) => {
+          if (prev !== 'ALL' && periods.includes(prev)) return prev;
+          return periods.length > 0 ? periods[0] : 'ALL';
+        });
       } catch (err: any) {
-        console.error('Error fetching payroll periods:', err);
+        if (!isCancelled) {
+          console.error('Error fetching payroll periods:', err);
+        }
       } finally {
-        setLoadingPeriods(false);
+        if (!isCancelled) {
+          setLoadingPeriods(false);
+        }
       }
     };
 
     fetchPeriods();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [selectedOutlet]);
 
   // 3. Fetch Reports List based on Selected Outlet and Selected Period
@@ -289,10 +301,7 @@ export function TrReportListPage() {
 
   // Helper to format payroll period display string
   const formatPeriodLabel = (periodStr: string) => {
-    if (!periodStr || periodStr === 'ALL') return 'SEMUA PERIODE PAYROLL';
-    const parsed = hrdEvaluationService.parsePayrollPeriod(periodStr);
-    if (!parsed) return periodStr;
-    return `${parsed.startDate} s/d ${parsed.endDate} (${periodStr})`;
+    return hrdEvaluationService.formatPayrollPeriodLabel(periodStr);
   };
 
   // 7. Print Handler for Main Grid Report (A4 Format)
@@ -391,10 +400,13 @@ export function TrReportListPage() {
       availableOutlets: outlets,
       startDate: periodDates?.startDate,
       endDate: periodDates?.endDate,
-      statusLabel: `Periode: ${selectedPeriod === 'ALL' ? 'Semua Periode' : selectedPeriod}`,
+      statusLabel: `Periode: ${selectedPeriod === 'ALL' ? 'Semua Periode' : formatPeriodLabel(selectedPeriod)}`,
       extraFilters: [
         { label: 'Filter Outlet', value: isAll ? 'Semua Outlet' : selectedOutlet },
-        { label: 'Periode Payroll', value: selectedPeriod },
+        {
+          label: 'Periode Payroll',
+          value: selectedPeriod === 'ALL' ? 'Semua Periode' : formatPeriodLabel(selectedPeriod),
+        },
         ...(sortField !== 'default'
           ? [
               {
@@ -577,10 +589,7 @@ export function TrReportListPage() {
               </label>
               <select
                 value={selectedOutlet}
-                onChange={(e) => {
-                  setSelectedOutlet(e.target.value);
-                  setSelectedPeriod('ALL');
-                }}
+                onChange={(e) => setSelectedOutlet(e.target.value)}
                 className="w-full h-9 bg-[#F8F5F1]/50 dark:bg-[#191914] border border-[#D2C0A7]/40 dark:border-[#38382E] rounded-xl px-3 text-sm text-[#3C3C32] dark:text-[#EBE6DF] focus:outline-none focus:ring-1 focus:ring-[#889D35]"
               >
                 <option value="ALL">SEMUA OUTLET (NASIONAL)</option>

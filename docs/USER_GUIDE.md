@@ -629,6 +629,7 @@ Modul CRM menghubungkan tamu yang berkunjung ke website resmi Zen Family Spa den
      7. **Body Treatment Info** — ringkasan pilihan & durasi *Body Treatment* (*Hot Stone*, *The Royal Touch*, *Back Release*, *Secluded*, *Thai*, *Relaxing Sport*).
      8. **Foot Treatment Info** — ringkasan pilihan & durasi *Foot Treatment* (*Foot Yoga*, *Reflexy Therapy*, *Indulgence Foot*, *Foot & Shoulder*, *Hot Stone Reflexy*).
    - **Tautan Langsung WhatsApp (Direct WhatsApp CTA)**: Jika tamu memerlukan koordinasi lanjut via ponsel, staf dapat mengklik tombol WhatsApp untuk membuka chat WhatsApp langsung ke nomor telepon tamu.
+   - **Tampilan Tipografi Lebih Jelas**: Ukuran huruf pada kotak obrolan `CrmChatBox` (header, status, gelembung pesan, nama/jam pengirim, *Balasan Cepat SOP*, dan kolom input pesan) telah diperbesar (`+1` s/d `+2 px`) agar nyaman dibaca staf resepsionis.
    - **Selesaikan Percakapan (Resolve Ticket)**: Klik tombol **Selesaikan** saat konsultasi reservasi telah tuntas untuk mengarsipkan percakapan.
 
 ---
@@ -725,12 +726,14 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
      - Begitu nama terapis dipilih, sistem menampilkan kartu identitas lengkap dengan avatar foto resmi ($56\times56\text{ px}$ circular dengan bingkai hijau Zen Matcha).
      - Klik foto untuk memperbesar tampilan (*Zoom Photo Modal*). Jika belum ada foto, sistem menampilkan inisial nama terapis.
    - **Tanggal Evaluasi**: Tanggal pelaksanaan observasi/penginputan evaluasi.
-   - **Pilihan Periode Payroll (5 Terakhir)**: Dropdown memuat 5 periode payroll terbaru terapis yang bersumber dari tabel `ot_hrd_karyawan_payroll_details.payrollperiode`. Untuk terapis Dual Kompetensi yang dipilih melalui ID alias (`BM+RF`), sistem otomatis mengambil data periode payroll dan rekap kehadiran dari **ID Utama (`primary_kodekaryawan`)**.
+   - **Pilihan Periode Payroll (5 Terakhir per Cabang Outlet)**: Dropdown memuat **5 periode payroll terbaru tingkat cabang** dari `ot_hrd_karyawan_payroll_details` (memprioritaskan prefix cabang sendiri `PYZ.<kode_outlet>.%`), ditampilkan dengan format **`YYYY-MM-DD s/d YYYY-MM-DD (YYYYMMDDdd)`** sementara nilai tersimpan tetap menggunakan kode lengkap cabang (misal `PYZ.101.2026102120`). Dengan pemisahan ini, periode terbaru tetap muncul dan **Rekap Treatment**, **Guest Rating**, serta **Catatan Kesalahan SOP** tetap termuat meskipun payroll individu terapis tersebut belum diposting oleh admin cabang.
    - **Penguraian Rentang Periode Otomatis (Date Range Parsing)**:
-     - Sistem secara otomatis mengurai kode periode (misal: `PYZ.117.2025012120` $\rightarrow$ `2025012120` $\rightarrow$ `2025-01-21 s/d 2025-02-20`).
+     - Sistem secara otomatis mengurai 10 digit terakhir kode periode (misal: `PYZ.117.2025012120` $\rightarrow$ `2025012120` $\rightarrow$ `2025-01-21 s/d 2025-02-20`).
      - Ditampilkan sebagai lencana informasi: `📅 Rentang Periode Evaluasi: 2025-01-21 s/d 2025-02-20`.
    - **Matriks Rekap Kehadiran Terapis (Attendance Matrix)**:
-     - Sistem mengekstrak payload `payroll_data` (JSONB) dari periode payroll terpilih (mengikuti **ID Utama** apabila terapis menggunakan ID alias) dan menampilkan 8 metrik absensi terapis:
+     - Sistem mencari baris payroll milik terapis terpilih untuk periode 10 digit yang dipilih (untuk terapis Dual Kompetensi yang dipilih melalui ID alias `BM+RF`, sistem memprioritaskan **ID Utama `primary_kodekaryawan`**).
+     - Apabila payroll terapis belum diposting untuk periode tersebut, sistem menampilkan pesan informatif bahwa data payroll/absensi belum tersedia, **tetap mengizinkan penyimpanan evaluasi**, dan menyimpan kolom `rekap_kehadiran` sebagai `NULL` (tidak keliru dicatat sebagai `"Rekap Absensi 100%"`).
+     - Jika data payroll tersedia, sistem mengekstrak payload `payroll_data` (JSONB) dan menampilkan 8 metrik absensi terapis:
        1. **H. Alpa**: Hari tanpa keterangan.
        2. **H. Cuti**: Hari cuti resmi.
        3. **Terlambat < 30m**: Frekuensi terlambat kurang dari 30 menit.
@@ -764,7 +767,7 @@ Formulir evaluasi terpadu dengan alur multi-langkah (*multi-step workflow*) yang
    - **Kesimpulan & Catatan Evaluator**: Masukkan apresiasi, catatan evaluasi, atau rekomendasi tindakan perbaikan (coaching/training).
 5. **Validasi Duplikasi & Simpan Dokumen**:
    - Klik tombol **Simpan Laporan Evaluasi**.
-   - **Pencegahan Laporan Ganda per Periode Payroll:** Sebelum menyimpan, sistem memeriksa apakah laporan untuk kombinasi **`kodekaryawan` + `payrollperiode`** tersebut sudah pernah dibuat:
+   - **Pencegahan Laporan Ganda per Periode Payroll:** Sebelum menyimpan, sistem memeriksa apakah laporan untuk kombinasi **`kodekaryawan` + 10 digit akhir `payrollperiode`** tersebut sudah pernah dibuat (lintas prefix cabang):
      - Jika **belum ada**, laporan baru langsung disimpan dengan nomor dokumen resmi **`EV-TR-YYMMDD-XXXX`**.
      - Jika **sudah ada**, sistem menampilkan notifikasi peringatan beserta dialog konfirmasi ringkasan laporan sebelumnya: pilih **Ya, Perbarui Laporan** untuk memperbarui laporan tersebut (dan membersihkan duplikat historis bila ada) atau **Tidak, Batalkan** untuk menjaga isian formulir tanpa mengubah data lama. Dengan demikian, tiap terapis hanya memiliki **1 laporan per periode payroll**.
    - **Data yang Tersimpan Otomatis ke `hrd_report_tr`:** Selain `payrollperiode`, `total_pengurang`, `nilai_total`, dan `kesimpulan`, sistem juga menyimpan `nilai_guest` (`NUMERIC(5,2)`), `rekap_kehadiran` (hanya mencatat item kehadiran yang bernilai `> 0`, atau otomatis terisi **`"Rekap Absensi 100%"`** apabila seluruh 8 metrik absensi bernilai `0`), `total_treatment`, dan `total_by_request`.
@@ -780,7 +783,7 @@ Modul rekapitulasi evaluasi terapis per periode payroll dengan transparansi data
    - Pada halaman ini, **tidak ada pembatasan/penguncian `kode_outlet`**. Seluruh pengguna dengan peran di atas dapat meninjau hasil evaluasi seluruh cabang Zen secara transparan.
 2. **Alur Kerja Pemilihan Data 2 Langkah (Step-by-Step Flow)**:
    - **Langkah 1 (Pilih Cabang Outlet)**: Pilih cabang spesifik atau opsi **`SEMUA OUTLET (NASIONAL)`**.
-   - **Langkah 2 (Pilih Periode Payroll)**: Dropdown dinamis dari `hrd_report_tr.payrollperiode` yang memuat rentang tanggal periode payroll (misal: `2026-10-21 s/d 2026-11-20 (2026102120)`).
+   - **Langkah 2 (Pilih Periode Payroll)**: Dropdown memuat **kode periode 10 digit unik** (`YYYYMMDDdd`) dari `hrd_report_tr.payrollperiode` yang diurutkan secara kronologis dari **terbaru ke terlama** untuk seluruh cabang dengan label **`YYYY-MM-DD s/d YYYY-MM-DD (YYYYMMDDdd)`** (misal: `2026-10-21 s/d 2026-11-20 (2026102120)`). Pilihan periode tetap dipertahankan saat berpindah cabang bila tersedia di cabang tujuan.
    - **Pencarian Cepat & Komponen Pengurutan Tabel (`Urutkan Tabel`)**:
      - Filter instan berdasarkan nama terapis, kode TR, ID karyawan, atau nama cabang.
      - Bar **Urutkan Tabel** memungkinkan pengurutan grid laporan berdasarkan **Pengurang**, **Guest Rating**, **Total Treatment**, **Total Request**, dan **Nilai Total** dengan pilihan arah **`ASC`** (terkecil ke terbesar) atau **`DESC`** (terbesar ke terkecil), serta tombol **Reset**. Pengguna juga dapat mengklik langsung header kolom **Pengurang**, **Guest Rating**, dan **Nilai Total**. Urutan aktif ikut diterapkan saat mencetak laporan A4 utama.
@@ -806,6 +809,31 @@ Modul rekapitulasi evaluasi terapis per periode payroll dengan transparansi data
 5. **Mode Cetak Standar Zen A4 (Dual Print Mode)**:
    - **Cetak Laporan Utama**: Klik tombol **Cetak Laporan** di header utama untuk menghasilkan rekapitulasi tabel evaluasi seluruh terapis format A4 standar Zen (`printReportA4`), lengkap dengan kop Zen resmi, alamat cabang / `ALL OUTLET`, tanggal cetak, status periode payroll, metadata urutan aktif, kartu KPI (termasuk **Rata-rata Guest Rating**), kolom **Kehadiran**, **Treat / Req**, **Guest Rating**, serta 3 kolom tanda tangan (*Dibuat Oleh*, *Mengetahui Manager Cabang*, dan *Disetujui HR Holding*).
    - **Cetak Lembar Evaluasi Personal**: Klik tombol **Cetak Lembar Evaluasi** di dalam modal rincian untuk menghasilkan lembar rapor evaluasi perorangan terapis format A4 standar Zen (`printTherapistEvaluationA4`) lengkap dengan foto profil terapis, skor akhir, **Guest Rating**, strip ringkasan **Rekap Kehadiran / Total Treatment / Total by Request**, rincian per kategori, riwayat insiden SOP, kesimpulan, dan 3 kolom tanda tangan (*Terapis yang Dinilai*, *Evaluator / Penilai*, dan *Mengetahui Manager Cabang / HR*).
+
+---
+
+### E2. Peringkat Performa Terapis (`HRD > Performa TR`)
+> [!NOTE]
+> Dialokasikan khusus (`strictRoles`) untuk **Role 2 (Master HRD)**, **Role 5 (Finance Holding)**, **Role 6 (Outlet Admin)**, **Role 8 (Superuser)**, **Role 13 (Supervisor / Direksi)**, **Role 14 (Auditor / Manager Cabang)**, **Role 15 (Evaluator Cabang)**, **Role 16 (HR / Trainer TR)**, dan **Role 20 (IT Support)**.
+
+Modul *leaderboard* kinerja terapis (`/hrd/tr-performa`) yang membaca tabel `public.hrd_report_tr` (termasuk data historis hasil *backfill* otomatis `rekap_kehadiran`, `total_treatment`, dan `total_by_request`):
+1. **Pembatasan Akses Cabang (Outlet Scoping)**:
+   - **Role 6, 14, & 15**: Terkunci ketat hanya pada cabangnya sendiri (`user.kode_outlet`).
+   - **Role 2, 5, 8, 13, 16, & 20**: Bebas memilih **`SEMUA OUTLET (NASIONAL)`** atau 1 cabang aktif tertentu.
+2. **Filter & Kontrol Peringkat**:
+   - **Cabang Outlet** & **Periode Payroll (10 Digit)** (`YYYY-MM-DD s/d YYYY-MM-DD (YYYYMMDDdd)`, otomatis memilih periode terbaru).
+   - **Departemen Terapis**: **`Semua (TR & TB)`**, **`TR — Reflexology`**, atau **`TB — Body Massage`** agar perbandingan performa dapat dilakukan secara adil antar layanan.
+   - **Pencarian Cepat**: Berdasarkan nama terapis, kode TR, ID karyawan, nomor evaluasi, atau cabang.
+   - **Mode Peringkat**: **`Best Performa`** vs **`Worst Performa`** dengan pilihan batas peringkat **`Top/Bottom 5 | 10 | 20`** (tanpa opsi *Semua*).
+3. **4 Kategori Tampilan**:
+   - **Performance**: Mode *Best* hanya menampilkan terapis dengan **`Rekap Absensi 100%`** (diurutkan dari `nilai_total` tertinggi). Mode *Worst* mencakup **seluruh terapis** termasuk yang absensinya tidak 100% atau belum ada data payroll (diurutkan dari `nilai_total` terendah).
+   - **Treatment**: Diurutkan berdasarkan jumlah **`total_treatment`** terbanyak (*Best*) atau tersedikit (*Worst*).
+   - **Request**: Diurutkan berdasarkan jumlah **`total_by_request`** terbanyak (*Best*) atau tersedikit (*Worst*), disertai persentase **Request Rate (`%`)** sebagai indikator pembanding utama.
+   - **Guest Rating**: Menampilkan terapis yang telah memiliki penilaian tamu (**`nilai_guest > 0`**, skala 10). Jika periode belum memiliki ulasan tamu, sistem menampilkan pesan informatif.
+4. **Podium, Tabel Defensif, Rincian & Cetak A4**:
+   - Menampilkan 4 kartu ringkasan, **Podium Top 3** (*Best*) atau **3 Prioritas Pembinaan** (*Worst*), dan tabel peringkat lengkap dengan badge defensif (**`Absensi 100%`**, ringkasan ketidakhadiran/keterlambatan, atau **`Belum Ada Data Payroll`** untuk nilai `NULL`).
+   - Klik baris podium atau tombol **Rincian** untuk membuka modal detail evaluasi lengkap (skor variabel, riwayat pelanggaran SOP, dan tombol **Cetak Lembar Individual**).
+   - Tersedia tombol **Cetak Laporan** format A4 standar Zen (`printReportA4`, **tanpa Ekspor CSV**).
 
 ---
 
@@ -931,7 +959,7 @@ Formulir evaluasi KPI berkala bagi karyawan aktif non-TR/TB (`hrd_report_kpi` & 
    - **Role 6 (Admin Outlet)**: Daftar **Karyawan Aktif** disaring tambahan khusus untuk `ot_hrd_karyawan_info.isadmin = 'Y'`.
 2. **Integrasi Variabel Dinamis, Payroll & Faults**:
    - Setelah karyawan dipilih, sistem otomatis memuat variabel aktif dari `hrd_kpi_variable` yang sesuai dengan **departemen** karyawan tersebut.
-   - Memuat 5 periode payroll terakhir dan rekap kehadiran dari `ot_hrd_karyawan_payroll_details.payroll_data`, akumulasi poin pengurang dari `hrd_kpi_faults` sesuai rentang periode payroll, serta riwayat 3 evaluasi KPI terakhir.
+   - Memuat **5 periode payroll terbaru berdasarkan Cabang Outlet** (`PYZ.<kode_outlet>.%`, format `YYYY-MM-DD s/d YYYY-MM-DD (YYYYMMDDdd)`), dipisahkan dari pencarian **Rekap Kehadiran** individu pada `ot_hrd_karyawan_payroll_details.payroll_data` (sehingga periode cabang tetap tampil meskipun payroll individu karyawan belum diposting), akumulasi poin pengurang dari `hrd_kpi_faults` sesuai rentang periode payroll, serta riwayat 3 evaluasi KPI terakhir.
    - Menyimpan skor per variabel, nilai total akhir, total pengurang, serta kesimpulan evaluator.
 
 ---
@@ -961,7 +989,7 @@ Modul rekapitulasi hasil evaluasi KPI karyawan non-TR/TB dari `hrd_report_kpi` d
    - Tombol pintasan **Buat Employee KPI** tersedia bagi role `[2, 5, 6, 8, 14]`.
 2. **Filter 3 Langkah & Kartu Ringkasan**:
    - Menampilkan 4 kartu ringkasan (Total Evaluasi KPI, Rata-rata Nilai Total, Rata-rata Poin Pengurang, Kategori Baik/Sangat Baik $\ge 75$).
-   - Filter berurutan: **1. Cabang / Outlet**, **2. Periode Payroll**, dan **3. Pencarian Cepat**.
+   - Filter berurutan: **1. Cabang / Outlet**, **2. Periode Payroll** (format 10 digit terstandar **`YYYY-MM-DD s/d YYYY-MM-DD (YYYYMMDDdd)`** yang terurut dari terbaru ke terlama lintas outlet), dan **3. Pencarian Cepat**.
 3. **Aksi Per Baris, Modal Rincian & Cetak A4 Ganda**:
    - **Lihat Rincian**: Membuka modal rincian lengkap berisi profil & foto karyawan (dapat diperbesar/*zoom*), rincian skor variabel KPI dikelompokkan per kategori, tabel kesalahan (`hrd_kpi_faults`) pada periode payroll tersebut, kesimpulan, dan catatan otomatis.
    - **Cetak (Per Baris)** & **Cetak Lembar KPI (Di Modal)**: Mencetak lembar evaluasi KPI individual karyawan format A4 (`printEmployeeKpiEvaluationA4`).
@@ -1002,7 +1030,7 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
 
 ---
 
-## 9B. Modul POS (`POS > Daftar Booking Tamu`, `POS > GC List`, `POS > Generate GC Compliment`, & `POS > Therapist Flow`)
+## 9B. Modul POS (`POS > Daftar Booking Tamu`, `POS > GC List`, `POS > Generate GC Compliment`, `POS > Therapist Flow`, & `POS > Master Menu`)
 
 ### A. Daftar Gift Certificate (`POS > GC List`)
 > [!NOTE]
@@ -1099,6 +1127,20 @@ Digunakan untuk mengeksekusi peracikan produk di cabang berdasarkan formula rese
      - Jika WhatsApp Outlet belum terhubung atau nomor WA pemesan kosong, sistem menampilkan pemberitahuan informatif dan **tetap mengizinkan proses pembatalan booking** tanpa memblokir operasional resepsionis.
    - Saat tombol **Ya, Batalkan Booking** ditekan, sistem terlebih dahulu memperbarui status booking menjadi `CANCELLED`, lalu segera mengirim pesan pembatalan melalui **WhatsApp Outlet Bridge** (`send-booking-confirmation` mode `CANCELLATION`) secara non-blocking.
    - Booking yang berhasil mengirimkan notifikasi pembatalan menampilkan badge **`WA Batal Terkirim`** beserta jam pengiriman pada kartu booking, dan seluruh pengiriman tercatat ke riwayat log serta ruang chat CRM cabang.
+
+---
+
+### E. Master Menu POS (`POS > Master Menu`)
+> [!NOTE]
+> Menu **Master Menu POS** (`/pos/master-menu`) dapat diakses ketat (`strictRoles`) oleh **Role 5, 6, 8, 10, & 18** (`Role 6 & 10` terkunci pada cabangnya sendiri).
+
+1. **Pemetaan Katalog POS Cabang ke Web Services**:
+   - Menampilkan katalog menu **`BA` & `BJ`** dari tabel `public.ot_master_menu` (menu retail `BP` tidak ditampilkan pada halaman ini). Staf berwenang dapat menautkan setiap menu cabang ke layanan global `web_services` serta mengatur status aktif/nonaktif.
+2. **Kolom & Info Komisi Terapis (Baca-Saja)**:
+   - Tabel daftar menu dan dialog ubah tautan menampilkan kolom **Komisi** dalam mode **baca-saja (*read-only*)** sesuai data sumber dari POS / `SyncAgent`:
+     - **`{X}%`** (lencana hijau Zen Matcha) untuk komisi persentase.
+     - **`Rp {nominal}`** (lencana biru) untuk komisi nominal tetap.
+     - **`0% (Tanpa Komisi)`** (lencana abu-abu netral) apabila menu tidak memiliki komisi.
 
 ---
 

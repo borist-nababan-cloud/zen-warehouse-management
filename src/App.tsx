@@ -121,6 +121,7 @@ import { TrCategoryPage } from '@/pages/hrd/TrCategoryPage'
 import { TrVariablePage } from '@/pages/hrd/TrVariablePage'
 import { TrCreateEvaluationPage } from '@/pages/hrd/TrCreateEvaluationPage'
 import { TrReportListPage } from '@/pages/hrd/TrReportListPage'
+import { TrPerformancePage } from '@/pages/hrd/TrPerformancePage'
 import { MasterFaultsPage } from '@/pages/hrd/MasterFaultsPage'
 import { TrFaultsPage } from '@/pages/hrd/TrFaultsPage'
 import { ReportTrFaultsPage } from '@/pages/hrd/ReportTrFaultsPage'
@@ -1234,6 +1235,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={[2, 5, 6, 8, 13, 14, 15, 16]}>
                 <TrReportListPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/hrd/tr-performa"
+            element={
+              <ProtectedRoute allowedRoles={[2, 5, 6, 8, 13, 14, 15, 16, 20]} strictRoles>
+                <TrPerformancePage />
               </ProtectedRoute>
             }
           />

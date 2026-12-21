@@ -11,6 +11,8 @@ export interface PosMasterMenuRow {
   type_jasa: 'BM' | 'RF' | null
   harga: number
   lama: number | null
+  type_komisi: number
+  value_komisi: number
   web_menu: string | null
   web_service_code: string | null
   web_service_name: string | null

@@ -10,6 +10,7 @@ import {
   HrdEmployeeSimple,
   HrdPayrollDetailItem,
   HrdPayrollAttendance,
+  HrdOutletPayrollPeriodOption,
   HrdTherapistTreatmentSummary,
   HrdTherapistGuestRatingSummary,
   HrdTrFault,
@@ -78,10 +79,12 @@ export function TrCreateEvaluationPage() {
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string>('');
   const [previewPhotoName, setPreviewPhotoName] = useState<string>('');
 
-  // Payroll Periods & Faults State
-  const [payrolls, setPayrolls] = useState<HrdPayrollDetailItem[]>([]);
+  // Payroll Periods (by Outlet) & Employee Attendance Detail State
+  const [outletPayrollPeriods, setOutletPayrollPeriods] = useState<HrdOutletPayrollPeriodOption[]>([]);
   const [selectedPayrollPeriod, setSelectedPayrollPeriod] = useState<string>('');
   const [loadingPayrolls, setLoadingPayrolls] = useState<boolean>(false);
+  const [employeePayrollDetail, setEmployeePayrollDetail] = useState<HrdPayrollDetailItem | null>(null);
+  const [loadingAttendance, setLoadingAttendance] = useState<boolean>(false);
   const [periodFaults, setPeriodFaults] = useState<HrdTrFault[]>([]);
   const [loadingFaults, setLoadingFaults] = useState<boolean>(false);
   const [treatmentSummary, setTreatmentSummary] = useState<HrdTherapistTreatmentSummary>({
@@ -204,12 +207,55 @@ export function TrCreateEvaluationPage() {
     [therapists, selectedKaryawan]
   );
 
-  // 3. When Selected Karyawan changes: Fetch 3 most recent evaluations & last 5 payroll periods
+  // 2B. When Outlet changes: Fetch last 5 payroll periods for that branch (decoupled from therapist)
+  useEffect(() => {
+    if (!selectedOutlet) {
+      setOutletPayrollPeriods([]);
+      setSelectedPayrollPeriod('');
+      return;
+    }
+
+    let isCancelled = false;
+    const fetchOutletPeriods = async () => {
+      try {
+        setLoadingPayrolls(true);
+        setOutletPayrollPeriods([]);
+        setSelectedPayrollPeriod('');
+        const periods = await hrdEvaluationService.getOutletPayrollPeriods(selectedOutlet, 5);
+        if (isCancelled) return;
+        setOutletPayrollPeriods(periods);
+        if (periods.length > 0) {
+          setSelectedPayrollPeriod(periods[0].payrollperiode);
+        }
+      } catch (err: any) {
+        if (!isCancelled) {
+          console.error('Error fetching payroll periods for outlet:', err);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadingPayrolls(false);
+        }
+      }
+    };
+
+    fetchOutletPeriods();
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedOutlet]);
+
+  // Selected payroll period option (from outlet)
+  const selectedPeriodOption = useMemo(() => {
+    return (
+      outletPayrollPeriods.find((p) => p.payrollperiode === selectedPayrollPeriod) || null
+    );
+  }, [outletPayrollPeriods, selectedPayrollPeriod]);
+
+  // 3. When Selected Karyawan changes: Fetch 3 most recent evaluations (do NOT reset selectedPayrollPeriod)
   useEffect(() => {
     if (!selectedKaryawan) {
       setRecentEvaluations([]);
-      setPayrolls([]);
-      setSelectedPayrollPeriod('');
+      setEmployeePayrollDetail(null);
       setPeriodFaults([]);
       setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
       setGuestRatingSummary({
@@ -222,91 +268,121 @@ export function TrCreateEvaluationPage() {
       return;
     }
 
+    let isCancelled = false;
     const fetchRecent = async () => {
       try {
         setLoadingHistory(true);
         const data = await hrdEvaluationService.getRecentEvaluations(selectedKaryawan, 3);
-        setRecentEvaluations(data);
-      } catch (err: any) {
-        console.error('Error loading recent evaluations:', err);
-      } finally {
-        setLoadingHistory(false);
-      }
-    };
-
-    const fetchPayrolls = async () => {
-      try {
-        setLoadingPayrolls(true);
-        setPayrolls([]);
-        setSelectedPayrollPeriod('');
-        setPeriodFaults([]);
-        setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
-        setGuestRatingSummary({
-          ratedCount: 0,
-          averageScore10: 0,
-          averageStar5: 0,
-          badRatingCount: 0,
-          items: [],
-        });
-
-        const primaryKode = selectedTherapistObj?.primary_kodekaryawan || null;
-        const payrollTargetKode = primaryKode || selectedKaryawan;
-
-        let pData = await hrdEvaluationService.getTherapistPayrolls(payrollTargetKode, 5);
-        if (pData.length === 0 && primaryKode && payrollTargetKode !== selectedKaryawan) {
-          pData = await hrdEvaluationService.getTherapistPayrolls(selectedKaryawan, 5);
-        }
-
-        setPayrolls(pData);
-        if (pData.length > 0) {
-          setSelectedPayrollPeriod(pData[0].payrollperiode);
+        if (!isCancelled) {
+          setRecentEvaluations(data);
         }
       } catch (err: any) {
-        console.error('Error fetching payroll periods for therapist:', err);
+        if (!isCancelled) {
+          console.error('Error loading recent evaluations:', err);
+        }
       } finally {
-        setLoadingPayrolls(false);
+        if (!isCancelled) {
+          setLoadingHistory(false);
+        }
       }
     };
 
     fetchRecent();
-    fetchPayrolls();
-  }, [selectedKaryawan, selectedTherapistObj?.primary_kodekaryawan]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedKaryawan]);
 
-  // Selected payroll detail object
-  const selectedPayroll = useMemo(() => {
-    return payrolls.find((p) => p.payrollperiode === selectedPayrollPeriod) || null;
-  }, [payrolls, selectedPayrollPeriod]);
-
-  // 4. When Selected Payroll changes: Fetch faults for the therapist within that date range
+  // 3B. When Selected Karyawan or Payroll Period changes: Fetch individual attendance detail (nullable if not posted)
   useEffect(() => {
-    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
-      setPeriodFaults([]);
+    if (!selectedKaryawan || !selectedPayrollPeriod) {
+      setEmployeePayrollDetail(null);
+      setLoadingAttendance(false);
       return;
     }
 
+    let isCancelled = false;
+    const fetchEmployeeAttendance = async () => {
+      try {
+        setLoadingAttendance(true);
+        setEmployeePayrollDetail(null);
+
+        const primaryKode = selectedTherapistObj?.primary_kodekaryawan || null;
+        const payrollTargetKode = primaryKode || selectedKaryawan;
+
+        let detail = await hrdEvaluationService.getEmployeePayrollByPeriod(
+          payrollTargetKode,
+          selectedPayrollPeriod
+        );
+        if (!detail && primaryKode && payrollTargetKode !== selectedKaryawan) {
+          detail = await hrdEvaluationService.getEmployeePayrollByPeriod(
+            selectedKaryawan,
+            selectedPayrollPeriod
+          );
+        }
+
+        if (!isCancelled) {
+          setEmployeePayrollDetail(detail);
+        }
+      } catch (err: any) {
+        if (!isCancelled) {
+          console.error('Error fetching employee attendance from payroll:', err);
+          setEmployeePayrollDetail(null);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadingAttendance(false);
+        }
+      }
+    };
+
+    fetchEmployeeAttendance();
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedKaryawan, selectedPayrollPeriod, selectedTherapistObj?.primary_kodekaryawan]);
+
+  // 4. When Selected Period changes: Fetch faults for the therapist within that date range
+  useEffect(() => {
+    if (!selectedKaryawan || !selectedPeriodOption?.startDate || !selectedPeriodOption?.endDate) {
+      setPeriodFaults([]);
+      setLoadingFaults(false);
+      return;
+    }
+
+    let isCancelled = false;
     const fetchFaults = async () => {
       try {
         setLoadingFaults(true);
         const faults = await hrdEvaluationService.getTherapistFaultsByDateRange(
           selectedKaryawan,
-          selectedPayroll.startDate!,
-          selectedPayroll.endDate!
+          selectedPeriodOption.startDate!,
+          selectedPeriodOption.endDate!
         );
-        setPeriodFaults(faults);
+        if (!isCancelled) {
+          setPeriodFaults(faults);
+        }
       } catch (err: any) {
-        console.error('Error loading therapist faults for payroll period:', err);
-        setPeriodFaults([]);
+        if (!isCancelled) {
+          console.error('Error loading therapist faults for payroll period:', err);
+          setPeriodFaults([]);
+        }
       } finally {
-        setLoadingFaults(false);
+        if (!isCancelled) {
+          setLoadingFaults(false);
+        }
       }
     };
 
     fetchFaults();
-  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedKaryawan, selectedPeriodOption?.startDate, selectedPeriodOption?.endDate]);
 
-  // 4B. When Selected Payroll changes: Fetch Total Treatment & Total by Request from ot_pos_trans_master
+  // 4B. When Selected Period changes: Fetch Total Treatment & Total by Request from ot_pos_trans_master
   useEffect(() => {
-    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
+    if (!selectedKaryawan || !selectedPeriodOption?.startDate || !selectedPeriodOption?.endDate) {
       setTreatmentSummary({ totalTreatment: 0, totalByRequest: 0 });
       setLoadingTreatmentSummary(false);
       return;
@@ -318,8 +394,8 @@ export function TrCreateEvaluationPage() {
         setLoadingTreatmentSummary(true);
         const summary = await hrdEvaluationService.getTherapistTreatmentSummaryByDateRange(
           selectedKaryawan,
-          selectedPayroll.startDate!,
-          selectedPayroll.endDate!
+          selectedPeriodOption.startDate!,
+          selectedPeriodOption.endDate!
         );
         if (!cancelled) {
           setTreatmentSummary(summary);
@@ -340,11 +416,11 @@ export function TrCreateEvaluationPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+  }, [selectedKaryawan, selectedPeriodOption?.startDate, selectedPeriodOption?.endDate]);
 
-  // 4C. When Selected Payroll changes: Fetch Guest Rating from web_guest_rating_submissions
+  // 4C. When Selected Period changes: Fetch Guest Rating from web_guest_rating_submissions
   useEffect(() => {
-    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
+    if (!selectedKaryawan || !selectedPeriodOption?.startDate || !selectedPeriodOption?.endDate) {
       setGuestRatingSummary({
         ratedCount: 0,
         averageScore10: 0,
@@ -362,8 +438,8 @@ export function TrCreateEvaluationPage() {
         setLoadingGuestRating(true);
         const summary = await hrdEvaluationService.getTherapistGuestRatingSummaryByDateRange(
           selectedKaryawan,
-          selectedPayroll.startDate!,
-          selectedPayroll.endDate!
+          selectedPeriodOption.startDate!,
+          selectedPeriodOption.endDate!
         );
         if (!cancelled) {
           setGuestRatingSummary(summary);
@@ -390,7 +466,7 @@ export function TrCreateEvaluationPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+  }, [selectedKaryawan, selectedPeriodOption?.startDate, selectedPeriodOption?.endDate]);
 
   // Reset pending duplicate confirmation whenever outlet, therapist, or payroll period changes
   useEffect(() => {
@@ -483,8 +559,8 @@ export function TrCreateEvaluationPage() {
     total_pengurang: totalPengurang,
     nilai_total: nilaiTotalAkhir,
     nilai_guest: guestRatingSummary.ratedCount > 0 ? guestRatingSummary.averageScore10 : 0,
-    rekap_kehadiran: selectedPayroll?.attendance
-      ? formatAttendanceSummary(selectedPayroll.attendance)
+    rekap_kehadiran: employeePayrollDetail?.attendance
+      ? formatAttendanceSummary(employeePayrollDetail.attendance)
       : null,
     total_treatment: Math.max(0, Math.trunc(Number(treatmentSummary.totalTreatment) || 0)),
     total_by_request: Math.max(0, Math.trunc(Number(treatmentSummary.totalByRequest) || 0)),
@@ -513,8 +589,8 @@ export function TrCreateEvaluationPage() {
       toast.error('Tidak ada variabel penilaian yang aktif');
       return;
     }
-    if (loadingPayrolls) {
-      toast.error('Sedang memuat data periode payroll, mohon tunggu sebentar.');
+    if (loadingPayrolls || loadingAttendance) {
+      toast.error('Sedang memuat data periode payroll / absensi, mohon tunggu sebentar.');
       return;
     }
     if (loadingTreatmentSummary) {
@@ -525,7 +601,7 @@ export function TrCreateEvaluationPage() {
       toast.error('Sedang memuat data Guest Rating, mohon tunggu sebentar.');
       return;
     }
-    if (payrolls.length > 0 && !selectedPayrollPeriod.trim()) {
+    if (outletPayrollPeriods.length > 0 && !selectedPayrollPeriod.trim()) {
       toast.error('Silakan pilih periode payroll terlebih dahulu');
       return;
     }
@@ -743,16 +819,16 @@ export function TrCreateEvaluationPage() {
                   value={selectedPayrollPeriod}
                   onChange={(e) => setSelectedPayrollPeriod(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-white border border-zen-sand/60 text-xs font-semibold text-zen-charcoal focus:ring-2 focus:ring-zen-matcha/30"
-                  disabled={loadingPayrolls || payrolls.length === 0}
+                  disabled={loadingPayrolls || outletPayrollPeriods.length === 0}
                 >
-                  {payrolls.length === 0 ? (
+                  {outletPayrollPeriods.length === 0 ? (
                     <option value="">
-                      {loadingPayrolls ? 'Memuat periode...' : 'Tidak ada data payroll'}
+                      {loadingPayrolls ? 'Memuat periode...' : 'Tidak ada data payroll cabang'}
                     </option>
                   ) : (
-                    payrolls.map((p) => (
+                    outletPayrollPeriods.map((p) => (
                       <option key={p.payrollperiode} value={p.payrollperiode}>
-                        {p.payrollperiode} {p.startDate && p.endDate ? `(${p.startDate} s/d ${p.endDate})` : ''}
+                        {hrdEvaluationService.formatPayrollPeriodLabel(p.payrollperiode)}
                       </option>
                     ))
                   )}
@@ -823,9 +899,9 @@ export function TrCreateEvaluationPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {selectedPayroll?.startDate && selectedPayroll?.endDate ? (
+                  {selectedPeriodOption?.startDate && selectedPeriodOption?.endDate ? (
                     <Badge variant="outline" className="bg-white border-zen-matcha/40 text-zen-moss font-mono text-xs font-bold px-2.5 py-1">
-                      📅 Rentang Periode Evaluasi: {selectedPayroll.startDate} s/d {selectedPayroll.endDate}
+                      📅 Rentang Periode Evaluasi: {selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate}
                     </Badge>
                   ) : (
                     <span className="text-[11px] text-zen-muted italic">
@@ -844,7 +920,7 @@ export function TrCreateEvaluationPage() {
             })()}
 
             {/* Matrix Data Kehadiran dari Payroll Data */}
-            {selectedPayroll && (
+            {selectedPeriodOption && selectedKaryawan && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -852,12 +928,12 @@ export function TrCreateEvaluationPage() {
                       <FileText className="w-3.5 h-3.5 text-zen-matcha" />
                       <span>Rekap Kehadiran Terapis (ot_hrd_karyawan_payroll_details)</span>
                     </h3>
-                    {selectedPayroll.kodekaryawan !== selectedKaryawan && (
+                    {employeePayrollDetail && employeePayrollDetail.kodekaryawan !== selectedKaryawan && (
                       <Badge
                         variant="outline"
                         className="bg-indigo-50 text-indigo-800 border-indigo-200 font-semibold text-[10.5px]"
                       >
-                        Sumber Rekap Kehadiran: ID Utama {selectedPayroll.kodekaryawan}
+                        Sumber Rekap Kehadiran: ID Utama {employeePayrollDetail.kodekaryawan}
                         {selectedTherapistObj?.primary_departemen
                           ? ` (${selectedTherapistObj.primary_departemen})`
                           : ''}
@@ -865,20 +941,32 @@ export function TrCreateEvaluationPage() {
                     )}
                   </div>
                   <span className="text-[11px] font-mono text-zen-muted">
-                    Periode: {selectedPayroll.payrollperiode}
+                    Periode: {selectedPeriodOption.payrollperiode}
                   </span>
                 </div>
 
+                {loadingAttendance ? (
+                  <div className="py-4 text-center text-xs text-zen-muted animate-pulse">
+                    Memeriksa rekap kehadiran dari data payroll...
+                  </div>
+                ) : !employeePayrollDetail ? (
+                  <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/70 text-xs text-amber-900 flex items-start gap-2">
+                    <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <span>
+                      Data payroll/absensi untuk terapis ini pada periode tersebut belum diposting oleh admin cabang. Anda tetap dapat melanjutkan dan menyimpan evaluasi (kolom rekap kehadiran akan dikosongkan).
+                    </span>
+                  </div>
+                ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
                   {/* H. Alpa */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.halpa || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.halpa || 0) > 0
                       ? 'bg-red-50/70 border-red-200 text-red-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Alpa</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.halpa || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.halpa || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.halpa ?? 0}
+                      {employeePayrollDetail.attendance?.halpa ?? 0}
                     </span>
                   </div>
 
@@ -886,31 +974,31 @@ export function TrCreateEvaluationPage() {
                   <div className="p-2.5 rounded-xl border bg-zen-paper/40 border-zen-sand/30 text-center text-zen-charcoal">
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Cuti</span>
                     <span className="text-base font-extrabold text-zen-charcoal">
-                      {selectedPayroll.attendance?.hcuti ?? 0}
+                      {employeePayrollDetail.attendance?.hcuti ?? 0}
                     </span>
                   </div>
 
                   {/* H. Terlambat < 30 Menit */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hlate1 || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hlate1 || 0) > 0
                       ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Terlambat &lt;30m</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hlate1 || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hlate1 || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.hlate1 ?? 0}
+                      {employeePayrollDetail.attendance?.hlate1 ?? 0}
                     </span>
                   </div>
 
                   {/* H. Terlambat > 30 Menit */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hlate2 || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hlate2 || 0) > 0
                       ? 'bg-orange-50/70 border-orange-200 text-orange-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Terlambat &gt;30m</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hlate2 || 0) > 0 ? 'text-orange-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hlate2 || 0) > 0 ? 'text-orange-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.hlate2 ?? 0}
+                      {employeePayrollDetail.attendance?.hlate2 ?? 0}
                     </span>
                   </div>
 
@@ -918,51 +1006,52 @@ export function TrCreateEvaluationPage() {
                   <div className="p-2.5 rounded-xl border bg-zen-paper/40 border-zen-sand/30 text-center text-zen-charcoal">
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Sakit</span>
                     <span className="text-base font-extrabold text-zen-charcoal">
-                      {selectedPayroll.attendance?.hsakit ?? 0}
+                      {employeePayrollDetail.attendance?.hsakit ?? 0}
                     </span>
                   </div>
 
                   {/* H. Under Time */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hunder || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hunder || 0) > 0
                       ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">Under Time</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hunder || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hunder || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.hunder ?? 0}
+                      {employeePayrollDetail.attendance?.hunder ?? 0}
                     </span>
                   </div>
 
                   {/* H. Tidak Absen */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hitidakabsen || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hitidakabsen || 0) > 0
                       ? 'bg-red-50/70 border-red-200 text-red-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">Tidak Absen</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hitidakabsen || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hitidakabsen || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.hitidakabsen ?? 0}
+                      {employeePayrollDetail.attendance?.hitidakabsen ?? 0}
                     </span>
                   </div>
 
                   {/* H. Ijin Tidak Masuk */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hitidakmasuk || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hitidakmasuk || 0) > 0
                       ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                       : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                     }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Ijin Tdk Masuk</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hitidakmasuk || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hitidakmasuk || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'
                       }`}>
-                      {selectedPayroll.attendance?.hitidakmasuk ?? 0}
+                      {employeePayrollDetail.attendance?.hitidakmasuk ?? 0}
                     </span>
                   </div>
                 </div>
+                )}
               </div>
             )}
 
             {/* Rekap Treatment & By Request Terapis (ot_pos_trans_master) */}
-            {selectedPayroll && (
+            {selectedPeriodOption && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -982,7 +1071,7 @@ export function TrCreateEvaluationPage() {
                     )}
                   </div>
                   <span className="text-[11px] font-mono text-zen-muted">
-                    ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                    ({selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate})
                   </span>
                 </div>
 
@@ -1049,7 +1138,7 @@ export function TrCreateEvaluationPage() {
             )}
 
             {/* Guest Rating Terapis (web_guest_rating_submissions) */}
-            {selectedPayroll && (
+            {selectedPeriodOption && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1069,7 +1158,7 @@ export function TrCreateEvaluationPage() {
                     )}
                   </div>
                   <span className="text-[11px] font-mono text-zen-muted">
-                    ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                    ({selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate})
                   </span>
                 </div>
 
@@ -1210,13 +1299,13 @@ export function TrCreateEvaluationPage() {
             )}
 
             {/* Tabel Catatan Kesalahan Terapis (hrd_tr_faults) */}
-            {selectedPayroll && (
+            {selectedPeriodOption && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-amber-600" />
                     <h3 className="text-xs font-bold text-zen-charcoal">
-                      Catatan Kesalahan Terapis Pada Periode Evaluasi ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                      Catatan Kesalahan Terapis Pada Periode Evaluasi ({selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate})
                     </h3>
                     {(selectedTherapistObj?.primary_kodekaryawan ||
                       (selectedTherapistObj?.linked_aliases &&

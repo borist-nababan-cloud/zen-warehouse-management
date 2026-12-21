@@ -73,7 +73,8 @@ import {
   TicketPlus,
   CalendarCheck,
   Star,
-  PhoneCall
+  PhoneCall,
+  Trophy
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ROLE_LABELS, type RoleId } from '@/types/database'
@@ -522,7 +523,7 @@ const crmGroup: NavGroup = {
 const hrdGroup: NavGroup = {
   title: 'HRD',
   icon: UserCheck,
-  roleIds: [2, 5, 6, 8, 13, 14, 15, 16, 19],
+  roleIds: [2, 5, 6, 8, 13, 14, 15, 16, 19, 20],
   defaultOpen: false,
   children: [
     {
@@ -554,6 +555,13 @@ const hrdGroup: NavGroup = {
       path: '/hrd/tr-laporan',
       icon: FileText,
       roleIds: [2, 5, 6, 8, 13, 14, 15, 16],
+    },
+    {
+      title: 'Performa TR',
+      path: '/hrd/tr-performa',
+      icon: Trophy,
+      roleIds: [2, 5, 6, 8, 13, 14, 15, 16, 20],
+      strictRoles: true,
     },
     {
       title: 'Master Faults',

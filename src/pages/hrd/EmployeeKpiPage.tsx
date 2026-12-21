@@ -8,6 +8,7 @@ import {
   HrdReportKpi,
   HrdEmployeeSimple,
   HrdPayrollDetailItem,
+  HrdOutletPayrollPeriodOption,
   HrdKpiFault,
 } from '@/types/hrd';
 import {
@@ -70,10 +71,12 @@ export function EmployeeKpiPage() {
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string>('');
   const [previewPhotoName, setPreviewPhotoName] = useState<string>('');
 
-  // Payroll Periods & Faults State
-  const [payrolls, setPayrolls] = useState<HrdPayrollDetailItem[]>([]);
+  // Payroll Periods (by Outlet) & Employee Attendance Detail State
+  const [outletPayrollPeriods, setOutletPayrollPeriods] = useState<HrdOutletPayrollPeriodOption[]>([]);
   const [selectedPayrollPeriod, setSelectedPayrollPeriod] = useState<string>('');
   const [loadingPayrolls, setLoadingPayrolls] = useState<boolean>(false);
+  const [employeePayrollDetail, setEmployeePayrollDetail] = useState<HrdPayrollDetailItem | null>(null);
+  const [loadingAttendance, setLoadingAttendance] = useState<boolean>(false);
   const [periodFaults, setPeriodFaults] = useState<HrdKpiFault[]>([]);
   const [loadingFaults, setLoadingFaults] = useState<boolean>(false);
 
@@ -166,44 +169,76 @@ export function EmployeeKpiPage() {
     [employees, selectedKaryawan]
   );
 
-  // 3. When Selected Karyawan changes: Fetch recent KPI evaluations, last 5 payroll periods, and department KPI variables
+  // 2B. When Outlet changes: Fetch last 5 payroll periods for that branch (decoupled from employee)
+  useEffect(() => {
+    if (!selectedOutlet) {
+      setOutletPayrollPeriods([]);
+      setSelectedPayrollPeriod('');
+      return;
+    }
+
+    let isCancelled = false;
+    const fetchOutletPeriods = async () => {
+      try {
+        setLoadingPayrolls(true);
+        setOutletPayrollPeriods([]);
+        setSelectedPayrollPeriod('');
+        const periods = await hrdEvaluationService.getOutletPayrollPeriods(selectedOutlet, 5);
+        if (isCancelled) return;
+        setOutletPayrollPeriods(periods);
+        if (periods.length > 0) {
+          setSelectedPayrollPeriod(periods[0].payrollperiode);
+        }
+      } catch (err: any) {
+        if (!isCancelled) {
+          console.error('Error fetching payroll periods for outlet:', err);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadingPayrolls(false);
+        }
+      }
+    };
+
+    fetchOutletPeriods();
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedOutlet]);
+
+  // Selected payroll period option (from outlet)
+  const selectedPeriodOption = useMemo(() => {
+    return (
+      outletPayrollPeriods.find((p) => p.payrollperiode === selectedPayrollPeriod) || null
+    );
+  }, [outletPayrollPeriods, selectedPayrollPeriod]);
+
+  // 3. When Selected Karyawan changes: Fetch recent KPI evaluations and department KPI variables (do NOT reset selectedPayrollPeriod)
   useEffect(() => {
     if (!selectedKaryawan || !selectedEmployeeObj) {
       setRecentEvaluations([]);
-      setPayrolls([]);
-      setSelectedPayrollPeriod('');
+      setEmployeePayrollDetail(null);
       setPeriodFaults([]);
       setFormItems([]);
       return;
     }
 
+    let isCancelled = false;
     const fetchRecent = async () => {
       try {
         setLoadingHistory(true);
         const data = await hrdEvaluationService.getRecentKpiEvaluations(selectedKaryawan, 3);
-        setRecentEvaluations(data);
-      } catch (err: any) {
-        console.error('Error loading recent KPI evaluations:', err);
-      } finally {
-        setLoadingHistory(false);
-      }
-    };
-
-    const fetchPayrolls = async () => {
-      try {
-        setLoadingPayrolls(true);
-        setPayrolls([]);
-        setSelectedPayrollPeriod('');
-        setPeriodFaults([]);
-        const pData = await hrdEvaluationService.getTherapistPayrolls(selectedKaryawan, 5);
-        setPayrolls(pData);
-        if (pData.length > 0) {
-          setSelectedPayrollPeriod(pData[0].payrollperiode);
+        if (!isCancelled) {
+          setRecentEvaluations(data);
         }
       } catch (err: any) {
-        console.error('Error fetching payroll periods for employee:', err);
+        if (!isCancelled) {
+          console.error('Error loading recent KPI evaluations:', err);
+        }
       } finally {
-        setLoadingPayrolls(false);
+        if (!isCancelled) {
+          setLoadingHistory(false);
+        }
       }
     };
 
@@ -217,6 +252,7 @@ export function EmployeeKpiPage() {
       try {
         setLoadingVariables(true);
         const vars = await hrdEvaluationService.getKpiVariables(undefined, dept, true);
+        if (isCancelled) return;
         const items: FormVariableItem[] = vars.map((v) => ({
           variable_id: v.uid,
           nama_variable: v.nama_variable,
@@ -228,50 +264,100 @@ export function EmployeeKpiPage() {
         }));
         setFormItems(items);
       } catch (err: any) {
-        console.error('Error fetching KPI variables for department:', err);
-        toast.error(`Gagal memuat variabel KPI untuk departemen ${dept}`);
-        setFormItems([]);
+        if (!isCancelled) {
+          console.error('Error fetching KPI variables for department:', err);
+          toast.error(`Gagal memuat variabel KPI untuk departemen ${dept}`);
+          setFormItems([]);
+        }
       } finally {
-        setLoadingVariables(false);
+        if (!isCancelled) {
+          setLoadingVariables(false);
+        }
       }
     };
 
     fetchRecent();
-    fetchPayrolls();
     fetchDeptVariables();
+    return () => {
+      isCancelled = true;
+    };
   }, [selectedKaryawan, selectedEmployeeObj]);
 
-  // Selected payroll detail object
-  const selectedPayroll = useMemo(() => {
-    return payrolls.find((p) => p.payrollperiode === selectedPayrollPeriod) || null;
-  }, [payrolls, selectedPayrollPeriod]);
-
-  // 4. When Selected Payroll changes: Fetch Employee KPI faults within that date range
+  // 3B. When Selected Karyawan or Payroll Period changes: Fetch individual attendance detail (nullable if not posted)
   useEffect(() => {
-    if (!selectedKaryawan || !selectedPayroll?.startDate || !selectedPayroll?.endDate) {
-      setPeriodFaults([]);
+    if (!selectedKaryawan || !selectedPayrollPeriod) {
+      setEmployeePayrollDetail(null);
+      setLoadingAttendance(false);
       return;
     }
 
+    let isCancelled = false;
+    const fetchEmployeeAttendance = async () => {
+      try {
+        setLoadingAttendance(true);
+        setEmployeePayrollDetail(null);
+        const detail = await hrdEvaluationService.getEmployeePayrollByPeriod(
+          selectedKaryawan,
+          selectedPayrollPeriod
+        );
+        if (!isCancelled) {
+          setEmployeePayrollDetail(detail);
+        }
+      } catch (err: any) {
+        if (!isCancelled) {
+          console.error('Error fetching employee attendance from payroll:', err);
+          setEmployeePayrollDetail(null);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadingAttendance(false);
+        }
+      }
+    };
+
+    fetchEmployeeAttendance();
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedKaryawan, selectedPayrollPeriod]);
+
+  // 4. When Selected Period changes: Fetch Employee KPI faults within that date range
+  useEffect(() => {
+    if (!selectedKaryawan || !selectedPeriodOption?.startDate || !selectedPeriodOption?.endDate) {
+      setPeriodFaults([]);
+      setLoadingFaults(false);
+      return;
+    }
+
+    let isCancelled = false;
     const fetchFaults = async () => {
       try {
         setLoadingFaults(true);
         const faults = await hrdEvaluationService.getEmployeeKpiFaultsByDateRange(
           selectedKaryawan,
-          selectedPayroll.startDate!,
-          selectedPayroll.endDate!
+          selectedPeriodOption.startDate!,
+          selectedPeriodOption.endDate!
         );
-        setPeriodFaults(faults);
+        if (!isCancelled) {
+          setPeriodFaults(faults);
+        }
       } catch (err: any) {
-        console.error('Error loading employee KPI faults for payroll period:', err);
-        setPeriodFaults([]);
+        if (!isCancelled) {
+          console.error('Error loading employee KPI faults for payroll period:', err);
+          setPeriodFaults([]);
+        }
       } finally {
-        setLoadingFaults(false);
+        if (!isCancelled) {
+          setLoadingFaults(false);
+        }
       }
     };
 
     fetchFaults();
-  }, [selectedKaryawan, selectedPayrollPeriod, selectedPayroll]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedKaryawan, selectedPeriodOption?.startDate, selectedPeriodOption?.endDate]);
 
   // Update Score or Notes for an item
   const handleScoreChange = (variableId: string, score: number) => {
@@ -345,6 +431,14 @@ export function EmployeeKpiPage() {
     }
     if (formItems.length === 0) {
       toast.error('Tidak ada variabel KPI yang aktif untuk departemen karyawan ini');
+      return;
+    }
+    if (loadingPayrolls || loadingAttendance) {
+      toast.error('Sedang memuat data periode payroll / absensi, mohon tunggu sebentar.');
+      return;
+    }
+    if (outletPayrollPeriods.length > 0 && !selectedPayrollPeriod.trim()) {
+      toast.error('Silakan pilih periode payroll terlebih dahulu');
       return;
     }
 
@@ -521,16 +615,16 @@ export function EmployeeKpiPage() {
                   value={selectedPayrollPeriod}
                   onChange={(e) => setSelectedPayrollPeriod(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-white border border-zen-sand/60 text-xs font-semibold text-zen-charcoal focus:ring-2 focus:ring-zen-matcha/30"
-                  disabled={loadingPayrolls || payrolls.length === 0}
+                  disabled={loadingPayrolls || outletPayrollPeriods.length === 0}
                 >
-                  {payrolls.length === 0 ? (
+                  {outletPayrollPeriods.length === 0 ? (
                     <option value="">
-                      {loadingPayrolls ? 'Memuat periode...' : 'Tidak ada data payroll'}
+                      {loadingPayrolls ? 'Memuat periode...' : 'Tidak ada data payroll cabang'}
                     </option>
                   ) : (
-                    payrolls.map((p) => (
+                    outletPayrollPeriods.map((p) => (
                       <option key={p.payrollperiode} value={p.payrollperiode}>
-                        {p.payrollperiode} {p.startDate && p.endDate ? `(${p.startDate} s/d ${p.endDate})` : ''}
+                        {hrdEvaluationService.formatPayrollPeriodLabel(p.payrollperiode)}
                       </option>
                     ))
                   )}
@@ -589,9 +683,9 @@ export function EmployeeKpiPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {selectedPayroll?.startDate && selectedPayroll?.endDate ? (
+                  {selectedPeriodOption?.startDate && selectedPeriodOption?.endDate ? (
                     <Badge variant="outline" className="bg-white border-zen-matcha/40 text-zen-moss font-mono text-xs font-bold px-2.5 py-1">
-                      Rentang Periode Evaluasi: {selectedPayroll.startDate} s/d {selectedPayroll.endDate}
+                      Rentang Periode Evaluasi: {selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate}
                     </Badge>
                   ) : (
                     <span className="text-[11px] text-zen-muted italic">
@@ -609,7 +703,7 @@ export function EmployeeKpiPage() {
             )}
 
             {/* Matrix Data Kehadiran dari Payroll Data */}
-            {selectedPayroll && (
+            {selectedPeriodOption && selectedKaryawan && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="text-xs font-bold text-zen-charcoal flex items-center gap-1.5">
@@ -617,19 +711,31 @@ export function EmployeeKpiPage() {
                     <span>Rekap Kehadiran Karyawan (ot_hrd_karyawan_payroll_details)</span>
                   </h3>
                   <span className="text-[11px] font-mono text-zen-muted">
-                    Periode: {selectedPayroll.payrollperiode}
+                    Periode: {selectedPeriodOption.payrollperiode}
                   </span>
                 </div>
 
+                {loadingAttendance ? (
+                  <div className="py-4 text-center text-xs text-zen-muted animate-pulse">
+                    Memeriksa rekap kehadiran dari data payroll...
+                  </div>
+                ) : !employeePayrollDetail ? (
+                  <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/70 text-xs text-amber-900 flex items-start gap-2">
+                    <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <span>
+                      Data payroll/absensi untuk karyawan ini pada periode tersebut belum diposting oleh admin cabang. Anda tetap dapat melanjutkan dan menyimpan evaluasi KPI.
+                    </span>
+                  </div>
+                ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
                   {/* H. Alpa */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.halpa || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.halpa || 0) > 0
                     ? 'bg-red-50/70 border-red-200 text-red-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Alpa</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.halpa || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.halpa ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.halpa || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.halpa ?? 0}
                     </span>
                   </div>
 
@@ -637,29 +743,29 @@ export function EmployeeKpiPage() {
                   <div className="p-2.5 rounded-xl border bg-zen-paper/40 border-zen-sand/30 text-center text-zen-charcoal">
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Cuti</span>
                     <span className="text-base font-extrabold text-zen-charcoal">
-                      {selectedPayroll.attendance?.hcuti ?? 0}
+                      {employeePayrollDetail.attendance?.hcuti ?? 0}
                     </span>
                   </div>
 
                   {/* H. Terlambat < 30 Menit */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hlate1 || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hlate1 || 0) > 0
                     ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Terlambat &lt;30m</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hlate1 || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.hlate1 ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hlate1 || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.hlate1 ?? 0}
                     </span>
                   </div>
 
                   {/* H. Terlambat > 30 Menit */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hlate2 || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hlate2 || 0) > 0
                     ? 'bg-orange-50/70 border-orange-200 text-orange-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Terlambat &gt;30m</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hlate2 || 0) > 0 ? 'text-orange-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.hlate2 ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hlate2 || 0) > 0 ? 'text-orange-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.hlate2 ?? 0}
                     </span>
                   </div>
 
@@ -667,54 +773,55 @@ export function EmployeeKpiPage() {
                   <div className="p-2.5 rounded-xl border bg-zen-paper/40 border-zen-sand/30 text-center text-zen-charcoal">
                     <span className="text-[10px] font-semibold text-zen-muted block">H. Sakit</span>
                     <span className="text-base font-extrabold text-zen-charcoal">
-                      {selectedPayroll.attendance?.hsakit ?? 0}
+                      {employeePayrollDetail.attendance?.hsakit ?? 0}
                     </span>
                   </div>
 
                   {/* H. Under Time */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hunder || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hunder || 0) > 0
                     ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">Under Time</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hunder || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.hunder ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hunder || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.hunder ?? 0}
                     </span>
                   </div>
 
                   {/* H. Tidak Absen */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hitidakabsen || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hitidakabsen || 0) > 0
                     ? 'bg-red-50/70 border-red-200 text-red-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block">Tidak Absen</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hitidakabsen || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.hitidakabsen ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hitidakabsen || 0) > 0 ? 'text-red-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.hitidakabsen ?? 0}
                     </span>
                   </div>
 
                   {/* H. Ijin Tidak Masuk */}
-                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(selectedPayroll.attendance?.hitidakmasuk || 0) > 0
+                  <div className={`p-2.5 rounded-xl border text-center transition-all ${(employeePayrollDetail.attendance?.hitidakmasuk || 0) > 0
                     ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                     : 'bg-zen-paper/40 border-zen-sand/30 text-zen-charcoal'
                   }`}>
                     <span className="text-[10px] font-semibold text-zen-muted block leading-tight">Ijin Tdk Masuk</span>
-                    <span className={`text-base font-extrabold ${(selectedPayroll.attendance?.hitidakmasuk || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
-                      {selectedPayroll.attendance?.hitidakmasuk ?? 0}
+                    <span className={`text-base font-extrabold ${(employeePayrollDetail.attendance?.hitidakmasuk || 0) > 0 ? 'text-amber-600' : 'text-zen-charcoal'}`}>
+                      {employeePayrollDetail.attendance?.hitidakmasuk ?? 0}
                     </span>
                   </div>
                 </div>
+                )}
               </div>
             )}
 
             {/* Tabel Catatan Kesalahan Karyawan (hrd_kpi_faults) */}
-            {selectedPayroll && (
+            {selectedPeriodOption && (
               <div className="mt-4 pt-4 border-t border-zen-stone/40">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-amber-600" />
                     <h3 className="text-xs font-bold text-zen-charcoal">
-                      Catatan Kesalahan Karyawan Pada Periode Evaluasi ({selectedPayroll.startDate} s/d {selectedPayroll.endDate})
+                      Catatan Kesalahan Karyawan Pada Periode Evaluasi ({selectedPeriodOption.startDate} s/d {selectedPeriodOption.endDate})
                     </h3>
                   </div>
                   <div className="flex items-center gap-2">

@@ -333,6 +333,10 @@ export const ReportEmployeeKpiPage: React.FC = () => {
     if (filteredReports.length === 0) return;
     setPrintingMain(true);
     try {
+      const periodDates =
+        selectedPeriod !== 'ALL'
+          ? hrdEvaluationService.parsePayrollPeriod(selectedPeriod)
+          : null;
       await printReportA4({
         title: 'LAPORAN REKAPITULASI KPI KARYAWAN (NON-TR/TB)',
         subtitle: 'Rekapitulasi hasil evaluasi KPI berkala karyawan aktif non-TR/TB.',
@@ -340,8 +344,12 @@ export const ReportEmployeeKpiPage: React.FC = () => {
         selectedOutlet: effectiveOutlet || userOutletCode || 'ALL',
         userOutletCode,
         availableOutlets: outlets,
+        startDate: periodDates?.startDate,
+        endDate: periodDates?.endDate,
         statusLabel:
-          selectedPeriod === 'ALL' ? 'Semua Periode Payroll' : `Periode: ${selectedPeriod}`,
+          selectedPeriod === 'ALL'
+            ? 'Semua Periode Payroll'
+            : `Periode: ${hrdEvaluationService.formatPayrollPeriodLabel(selectedPeriod)}`,
         extraFilters: [
           ...(isOnlyAdminEmployee
             ? [{ label: 'Filter Karyawan', value: 'Admin Cabang (isadmin ≠ N)' }]
@@ -648,7 +656,7 @@ export const ReportEmployeeKpiPage: React.FC = () => {
                 <option value="ALL">Semua Periode Payroll</option>
                 {periods.map((period) => (
                   <option key={period} value={period}>
-                    {period}
+                    {hrdEvaluationService.formatPayrollPeriodLabel(period)}
                   </option>
                 ))}
               </select>
