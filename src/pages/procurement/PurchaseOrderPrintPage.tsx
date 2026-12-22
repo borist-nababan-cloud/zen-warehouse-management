@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { getPurchaseOrderById } from '@/services/purchaseOrderService'
 import { getUsersFullNameMap } from '@/services/authService'
 import { useAuthUser } from '@/hooks/useAuth'
@@ -8,6 +8,8 @@ import { format } from 'date-fns'
 
 export function PurchaseOrderPrintPage() {
     const { id } = useParams()
+    const [searchParams] = useSearchParams()
+    const approvedByName = (searchParams.get('approvedBy') || '').trim().replace(/\s+/g, ' ').slice(0, 80)
     const { user: currentUser } = useAuthUser()
     const [po, setPo] = useState<PurchaseOrder | null>(null)
     const [creatorFullName, setCreatorFullName] = useState<string>('')
@@ -170,7 +172,9 @@ export function PurchaseOrderPrintPage() {
                     <div className="text-center">
                         <p className="text-xs font-bold text-gray-500 mb-16">Approved By</p>
                         <div className="border-t border-black w-3/4 mx-auto"></div>
-                        <p className="text-sm mt-1">( ................................ )</p>
+                        <p className="text-sm mt-1">
+                            {approvedByName ? `( ${approvedByName} )` : '( ................................ )'}
+                        </p>
                     </div>
                 </div>
 

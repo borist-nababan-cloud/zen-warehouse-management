@@ -18,12 +18,14 @@ import { getPurchaseOrders, updatePurchaseOrderStatus } from '@/services/purchas
 import { PurchaseOrder } from '@/types/database'
 import { toast } from 'sonner'
 import { CheckCircle, Ban } from 'lucide-react'
+import { PoPrintApprovalModal, type PoPrintTarget } from '@/components/procurement/PoPrintApprovalModal'
 
 export function PurchaseOrderListPage() {
     const navigate = useNavigate()
     const { user } = useAuthUser()
     const [orders, setOrders] = useState<PurchaseOrder[]>([])
     const [isLoading, setIsLoading] = useState(true)
+    const [printPoTarget, setPrintPoTarget] = useState<PoPrintTarget | null>(null)
 
     useEffect(() => {
         if (user?.kode_outlet) {
@@ -185,7 +187,11 @@ export function PurchaseOrderListPage() {
                                                         title="Print A5"
                                                         onClick={(e) => {
                                                             e.stopPropagation()
-                                                            window.open(`/procurement/purchase-orders/${po.id}/print`, '_blank')
+                                                            setPrintPoTarget({
+                                                                poId: po.id,
+                                                                documentNumber: po.document_number,
+                                                                kodeOutlet: po.kode_outlet,
+                                                            })
                                                         }}
                                                     >
                                                         <Printer className="h-4 w-4" />
@@ -200,6 +206,12 @@ export function PurchaseOrderListPage() {
                     </CardContent>
                 </Card>
             </div>
+
+            <PoPrintApprovalModal
+                target={printPoTarget}
+                defaultOutletCode={user?.kode_outlet}
+                onClose={() => setPrintPoTarget(null)}
+            />
         </DashboardLayout>
     )
 }

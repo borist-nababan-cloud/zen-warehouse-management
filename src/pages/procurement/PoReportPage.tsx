@@ -48,6 +48,7 @@ import {
     normalizeViewReceiptImages,
     type GalleryImageItem,
 } from '@/components/common/TransactionImageGalleryDialog'
+import { PoPrintApprovalModal, type PoPrintTarget } from '@/components/procurement/PoPrintApprovalModal'
 
 export default function PoReportPage() {
     const { user } = useAuthUser()
@@ -55,6 +56,7 @@ export default function PoReportPage() {
     const [originalData, setOriginalData] = useState<ViewReportPurchaseOrders[]>([])
     const [loading, setLoading] = useState(true)
     const [galleryModal, setGalleryModal] = useState<{ title: string; images: GalleryImageItem[] } | null>(null)
+    const [printPoTarget, setPrintPoTarget] = useState<PoPrintTarget | null>(null)
     const [returnTargetPoId, setReturnTargetPoId] = useState<string | null>(null)
     const [historyTargetPo, setHistoryTargetPo] = useState<{ poId: string; poDocNo: string } | null>(null)
     const [historyLoading, setHistoryLoading] = useState(false)
@@ -523,8 +525,11 @@ export default function PoReportPage() {
                                                         title="Cetak PO"
                                                         className="flex flex-col h-auto py-1 px-2 gap-0.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
                                                         onClick={() => {
-                                                            const url = `/procurement/purchase-orders/${row.po_id}/print`
-                                                            window.open(url, '_blank')
+                                                            setPrintPoTarget({
+                                                                poId: row.po_id,
+                                                                documentNumber: poDocNo,
+                                                                kodeOutlet: row.kode_outlet,
+                                                            })
                                                         }}
                                                     >
                                                         <Printer className="h-4 w-4" />
@@ -756,6 +761,12 @@ export default function PoReportPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <PoPrintApprovalModal
+                target={printPoTarget}
+                defaultOutletCode={user?.kode_outlet}
+                onClose={() => setPrintPoTarget(null)}
+            />
         </DashboardLayout>
     )
 }

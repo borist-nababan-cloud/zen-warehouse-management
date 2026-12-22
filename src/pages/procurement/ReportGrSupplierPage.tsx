@@ -38,12 +38,14 @@ import {
     normalizeViewReceiptImages,
     type GalleryImageItem,
 } from '@/components/common/TransactionImageGalleryDialog'
+import { PoPrintApprovalModal, type PoPrintTarget } from '@/components/procurement/PoPrintApprovalModal'
 
 export function ReportGrSupplierPage() {
     const { user } = useAuthUser()
     const [data, setData] = useState<ViewPoDetailsReceived[]>([])
     const [isLoading, setIsLoading] = useState(false)
     const [galleryModal, setGalleryModal] = useState<{ title: string; images: GalleryImageItem[] } | null>(null)
+    const [printPoTarget, setPrintPoTarget] = useState<PoPrintTarget | null>(null)
 
     // Filters
     const [startDate, setStartDate] = useState('')
@@ -401,7 +403,11 @@ export function ReportGrSupplierPage() {
                                                                 if (item.latest_gr_id) {
                                                                     window.open(`/procurement/goods-receipt/${item.latest_gr_id}/print`, '_blank')
                                                                 } else {
-                                                                    window.open(`/procurement/purchase-orders/${item.po_id}/print`, '_blank')
+                                                                    setPrintPoTarget({
+                                                                        poId: item.po_id,
+                                                                        documentNumber: item.document_number,
+                                                                        kodeOutlet: item.kode_outlet,
+                                                                    })
                                                                 }
                                                             }}
                                                         >
@@ -454,6 +460,12 @@ export function ReportGrSupplierPage() {
                 onOpenChange={(open) => !open && setGalleryModal(null)}
                 title={galleryModal?.title || 'Bukti Foto Penerimaan Barang'}
                 images={galleryModal?.images || []}
+            />
+
+            <PoPrintApprovalModal
+                target={printPoTarget}
+                defaultOutletCode={user?.kode_outlet}
+                onClose={() => setPrintPoTarget(null)}
             />
         </DashboardLayout>
     )

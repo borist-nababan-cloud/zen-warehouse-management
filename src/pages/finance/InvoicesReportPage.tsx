@@ -32,12 +32,14 @@ import {
 } from "@/components/ui/select"
 import { Printer, FileText, Search, CreditCard, Filter, Download, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { PoPrintApprovalModal, type PoPrintTarget } from '@/components/procurement/PoPrintApprovalModal'
 
 export default function InvoicesReportPage() {
     const { user } = useAuthUser()
     const [data, setData] = useState<ViewReportPurchaseInvoices[]>([])
     const [originalData, setOriginalData] = useState<ViewReportPurchaseInvoices[]>([]) // For client-side search
     const [loading, setLoading] = useState(true)
+    const [printPoTarget, setPrintPoTarget] = useState<PoPrintTarget | null>(null)
 
     // Filters
     // Default dates: Start of month to Today
@@ -465,8 +467,12 @@ export default function InvoicesReportPage() {
                                                 <span>{row.po_doc}</span>
                                             ) : (
                                                 <div className="flex items-center gap-2 group cursor-pointer" onClick={() => {
-                                                    const url = `/procurement/purchase-orders/${row.purchase_order_id}/print`
-                                                    window.open(url, '_blank')
+                                                    if (!row.purchase_order_id) return
+                                                    setPrintPoTarget({
+                                                        poId: row.purchase_order_id,
+                                                        documentNumber: row.po_doc,
+                                                        kodeOutlet: row.kode_outlet,
+                                                    })
                                                 }}>
                                                     <span>{row.po_doc}</span>
                                                     <FileText className="h-3 w-3 text-slate-400 group-hover:text-indigo-600" />
@@ -521,8 +527,11 @@ export default function InvoicesReportPage() {
                                                         if (row.sto_id) {
                                                             window.open('/sto/report-order', '_blank')
                                                         } else if (row.purchase_order_id) {
-                                                            const url = `/procurement/purchase-orders/${row.purchase_order_id}/print`
-                                                            window.open(url, '_blank')
+                                                            setPrintPoTarget({
+                                                                poId: row.purchase_order_id,
+                                                                documentNumber: row.po_doc,
+                                                                kodeOutlet: row.kode_outlet,
+                                                            })
                                                         }
                                                     }}
                                                 >
@@ -542,6 +551,12 @@ export default function InvoicesReportPage() {
                     {canSeeAllOutlets && " Mode Tampilan Admin Aktif."}
                 </div>
             </div>
+
+            <PoPrintApprovalModal
+                target={printPoTarget}
+                defaultOutletCode={user?.kode_outlet}
+                onClose={() => setPrintPoTarget(null)}
+            />
         </DashboardLayout>
     )
 }
