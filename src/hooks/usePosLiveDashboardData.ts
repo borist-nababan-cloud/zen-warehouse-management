@@ -21,6 +21,7 @@ import {
   OutletTherapistMetrics,
 } from '@/types/posdashboard';
 import { getAutoWIBOperationalDate } from '@/lib/dateUtils';
+import { formatPosOutletPaymentLabel } from '@/utils/posPaymentLabel';
 
 const DEFAULT_DAILY_TARGET = 5000000; // Rp 5.000.000 / hari jika belum diset di master_outlet_sales_targets
 
@@ -567,12 +568,10 @@ export function usePosLiveDashboardData(selectedOutletCode: string = 'ALL') {
           if (vgift > 0) addPaymentTender('VOUCHER (GIFT)', vgift);
 
           if (vpay1 > 0) {
-            const m1 = p.bank1 && p.bank1.trim() !== '' ? `${p.payment1 || 'EDC'} - ${p.bank1}` : (p.payment1 || 'EDC');
-            addPaymentTender(m1, vpay1);
+            addPaymentTender(formatPosOutletPaymentLabel(p.payment1, p.bank1), vpay1);
           }
           if (vpay2 > 0) {
-            const m2 = p.bank2 && p.bank2.trim() !== '' ? `${p.payment2 || 'SPLIT'} - ${p.bank2}` : (p.payment2 || 'SPLIT');
-            addPaymentTender(m2, vpay2);
+            addPaymentTender(formatPosOutletPaymentLabel(p.payment2, p.bank2), vpay2);
           }
 
           const promoLabel = (p.namapromo?.trim() || p.refpromo?.trim() || '');

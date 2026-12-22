@@ -17,6 +17,7 @@ import {
   OutletRoomMetrics,
   OutletTherapistMetrics,
 } from '@/types/posdashboard';
+import { formatPosOutletPaymentLabel } from '@/utils/posPaymentLabel';
 
 const DEFAULT_DAILY_TARGET = 5000000; // Rp 5.000.000 / hari jika belum diset di master_outlet_sales_targets
 
@@ -447,7 +448,7 @@ export function usePosPeriodicDashboardData(
           }
 
           if (Number(p.vpayment1) > 0) {
-            const m1 = (p.payment1 || p.bank1 || 'CARD').toUpperCase();
+            const m1 = formatPosOutletPaymentLabel(p.payment1, p.bank1);
             const entry = methodMap.get(m1) || { total: 0, count: 0 };
             entry.total += Number(p.vpayment1);
             entry.count += 1;
@@ -455,7 +456,7 @@ export function usePosPeriodicDashboardData(
           }
 
           if (Number(p.vpayment2) > 0) {
-            const m2 = (p.payment2 || p.bank2 || 'SPLIT_PAY').toUpperCase();
+            const m2 = formatPosOutletPaymentLabel(p.payment2, p.bank2);
             const entry = methodMap.get(m2) || { total: 0, count: 0 };
             entry.total += Number(p.vpayment2);
             entry.count += 1;
