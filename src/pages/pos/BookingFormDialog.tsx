@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -137,6 +137,7 @@ export function BookingFormDialog({
   const [guests, setGuests] = useState<GuestDraft[]>([createEmptyGuestDraft()])
   const [sendWaAfterCreate, setSendWaAfterCreate] = useState(Boolean(autoSendWaOnCreate))
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -400,6 +401,7 @@ export function BookingFormDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submittingRef.current) return
 
     if (!bookingDate || !bookingTime) {
       toast.error('Tanggal dan jam booking wajib diisi.')
@@ -434,6 +436,7 @@ export function BookingFormDialog({
       })),
     }
 
+    submittingRef.current = true
     setSubmitting(true)
     try {
       if (editingBooking) {
@@ -489,6 +492,7 @@ export function BookingFormDialog({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan booking.')
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

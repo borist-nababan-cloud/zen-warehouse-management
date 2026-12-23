@@ -242,6 +242,28 @@ export interface SavePosBookingPayload {
   guests: SavePosBookingGuestInput[]
 }
 
+function formatBookingRpcError(
+  error: { code?: string; message?: string; details?: string | null },
+  fallbackMessage: string
+): Error {
+  const code = error.code || ''
+  const rawMessage = (error.message || '').trim()
+
+  if (code === '23505' || /web_bookings_booking_number_key|duplicate key/i.test(rawMessage)) {
+    return new Error(
+      'Nomor booking bentrok dengan data yang sudah ada. Silakan coba simpan kembali atau muat ulang halaman.'
+    )
+  }
+
+  if (code === '23503') {
+    return new Error(
+      'Referensi data member, terapis, atau cabang tidak valid. Silakan periksa kembali data booking Anda.'
+    )
+  }
+
+  return new Error(rawMessage || fallbackMessage)
+}
+
 export const posBookingService = {
   /**
    * Memuat daftar outlet aktif untuk pemilih 1 outlet pada POS > Booking.
@@ -345,7 +367,7 @@ export const posBookingService = {
     })
 
     if (error) {
-      throw new Error(error.message || 'Gagal menyimpan booking baru.')
+      throw formatBookingRpcError(error, 'Gagal menyimpan booking baru.')
     }
 
     return data as { success: boolean; id: string; booking_number: string }
@@ -370,7 +392,7 @@ export const posBookingService = {
     })
 
     if (error) {
-      throw new Error(error.message || 'Gagal memperbarui data booking.')
+      throw formatBookingRpcError(error, 'Gagal memperbarui data booking.')
     }
 
     return data as { success: boolean; id: string; booking_number: string }
@@ -499,7 +521,7 @@ export const posBookingService = {
     })
 
     if (error) {
-      throw new Error(error.message || 'Gagal menyetujui dan memposting booking.')
+      throw formatBookingRpcError(error, 'Gagal menyetujui dan memposting booking.')
     }
 
     return data as {
