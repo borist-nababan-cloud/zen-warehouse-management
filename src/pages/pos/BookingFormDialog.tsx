@@ -370,17 +370,40 @@ export function BookingFormDialog({
     }
   }
 
-  const handleCopyContactToFirstGuest = () => {
+  const handleCopyContactToAllGuests = () => {
     if (guests.length === 0) return
-    updateGuest(0, {
-      guestName: contactName.trim(),
-      guestPhoneWa: contactPhoneWa.trim(),
-      memberId: contactMemberId,
-      memberInfo: contactMemberInfo,
-      memberLookupDone: contactLookupDone,
-      guestGender:
-        mapMemberGenderToBooking(contactMemberInfo?.gender) || guests[0].guestGender,
+    const trimmedName = contactName.trim()
+    if (!trimmedName) {
+      toast.error('Isi Nama Pemesan Utama terlebih dahulu.')
+      return
+    }
+
+    const trimmedPhone = contactPhoneWa.trim()
+    const mappedContactGender = mapMemberGenderToBooking(contactMemberInfo?.gender)
+    const guestTotal = guests.length
+
+    setGuests((prev) => {
+      const useNumberedSuffix = prev.length > 1
+      return prev.map((guest, idx) => ({
+        ...guest,
+        guestName: useNumberedSuffix ? `${trimmedName}#${idx + 1}` : trimmedName,
+        guestPhoneWa: trimmedPhone,
+        memberId: contactMemberId,
+        memberInfo: contactMemberInfo,
+        memberLookupDone: contactLookupDone,
+        searchingMember: false,
+        guestGender:
+          idx === 0
+            ? guest.guestGender || mappedContactGender
+            : guest.guestGender,
+      }))
     })
+
+    toast.success(
+      guestTotal > 1
+        ? `Data pemesan disalin ke seluruh ${guestTotal} tamu.`
+        : 'Data pemesan disalin ke Tamu #1.'
+    )
   }
 
   const handleAddGuest = () => {
@@ -642,15 +665,29 @@ export function BookingFormDialog({
                   Pencarian terapis langsung memfilter departemen TR (RF) atau TB (BM) tanpa memeriksa absensi harian.
                 </p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleAddGuest}
-                className="bg-zen-matcha hover:bg-zen-moss text-white h-8 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                Tambah Tamu
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyContactToAllGuests}
+                  disabled={submitting || guests.length === 0}
+                  className="h-8 text-xs border-zen-matcha/50 text-zen-moss hover:bg-zen-matcha/10"
+                >
+                  <Copy className="h-3.5 w-3.5 mr-1" />
+                  Samakan Pemesan
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleAddGuest}
+                  disabled={submitting}
+                  className="bg-zen-matcha hover:bg-zen-moss text-white h-8 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  Tambah Tamu
+                </Button>
+              </div>
             </div>
 
             {guests.map((guest, idx) => {
@@ -673,20 +710,8 @@ export function BookingFormDialog({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {idx === 0 && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleCopyContactToFirstGuest}
-                          className="h-7 px-2 text-[11px]"
-                        >
-                          <Copy className="h-3 w-3 mr-1" />
-                          Samakan Pemesan
-                        </Button>
-                      )}
-                      {guests.length > 1 && (
+                    {guests.length > 1 && (
+                      <div className="flex items-center gap-1.5">
                         <Button
                           type="button"
                           variant="ghost"
@@ -697,8 +722,8 @@ export function BookingFormDialog({
                           <Trash2 className="h-3.5 w-3.5 mr-1" />
                           Hapus
                         </Button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
