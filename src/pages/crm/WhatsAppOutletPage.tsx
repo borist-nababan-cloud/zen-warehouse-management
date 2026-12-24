@@ -300,7 +300,13 @@ function PrivateMediaDocument({
   )
 }
 
-export function WhatsAppOutletPage() {
+export interface WhatsAppOutletPageProps {
+  mode?: 'OUTLET' | 'HOLDING'
+}
+
+export function WhatsAppOutletPage({ mode = 'OUTLET' }: WhatsAppOutletPageProps = {}) {
+  const isHolding = mode === 'HOLDING'
+  const overviewQueryKey = isHolding ? 'crm-wa-holding-overview' : 'crm-wa-overview'
   const { user } = useAuthUser()
   const queryClient = useQueryClient()
 
@@ -339,24 +345,35 @@ export function WhatsAppOutletPage() {
   }, [])
 
   const overviewQuery = useQuery({
-    queryKey: ['crm-wa-overview', user?.id],
-    queryFn: () => crmWhatsappService.getOverview(),
+    queryKey: [overviewQueryKey, user?.id],
+    queryFn: () =>
+      isHolding ? crmWhatsappService.getHoldingOverview() : crmWhatsappService.getOverview(),
     enabled: Boolean(user?.id),
     refetchInterval: 60_000,
   })
 
   const overview = overviewQuery.data
   const userRole = overview?.user_role ?? Number(user?.user_role || 0)
-  const isMultiOutlet = overview?.is_multi_outlet ?? [5, 8, 13].includes(userRole)
+  const isMultiOutlet = isHolding
+    ? false
+    : (overview?.is_multi_outlet ?? [5, 8, 13].includes(userRole))
 
   const capabilities = useMemo(
     () => ({
-      can_reply: overview?.capabilities?.can_reply ?? (userRole === 19 || userRole === 6),
-      can_scan_qr: overview?.capabilities?.can_scan_qr ?? userRole === 19,
-      can_disconnect: overview?.capabilities?.can_disconnect ?? (userRole === 19 || userRole === 8),
-      can_create_booking: overview?.capabilities?.can_create_booking ?? userRole === 19,
+      can_reply: isHolding
+        ? (overview?.capabilities?.can_reply ?? [5, 8, 13, 18, 20].includes(userRole))
+        : (overview?.capabilities?.can_reply ?? (userRole === 19 || userRole === 6)),
+      can_scan_qr: isHolding
+        ? (overview?.capabilities?.can_scan_qr ?? [5, 8, 13, 18, 20].includes(userRole))
+        : (overview?.capabilities?.can_scan_qr ?? userRole === 19),
+      can_disconnect: isHolding
+        ? (overview?.capabilities?.can_disconnect ?? [5, 8, 13, 18, 20].includes(userRole))
+        : (overview?.capabilities?.can_disconnect ?? (userRole === 19 || userRole === 8)),
+      can_create_booking: isHolding
+        ? false
+        : (overview?.capabilities?.can_create_booking ?? userRole === 19),
     }),
-    [overview?.capabilities, userRole]
+    [isHolding, overview?.capabilities, userRole]
   )
 
   const outlets = overview?.outlets ?? []
@@ -424,13 +441,13 @@ export function WhatsAppOutletPage() {
       .then((ok) => {
         if (ok) {
           void queryClient.invalidateQueries({ queryKey: ['crm-wa-chats', selectedOutlet] })
-          void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
+          void queryClient.invalidateQueries({ queryKey: [overviewQueryKey] })
         }
       })
       .catch(() => {
         // non-blocking
       })
-  }, [selectedChat, capabilities.can_reply, selectedOutlet, queryClient])
+  }, [selectedChat, capabilities.can_reply, selectedOutlet, queryClient, overviewQueryKey])
 
   // Auto-scroll to bottom when messages load/change
   useEffect(() => {
@@ -451,7 +468,7 @@ export function WhatsAppOutletPage() {
           table: 'crm_wa_sessions',
         },
         () => {
-          void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
+          void queryClient.invalidateQueries({ queryKey: [overviewQueryKey] })
         }
       )
       .on(
@@ -464,7 +481,7 @@ export function WhatsAppOutletPage() {
         },
         () => {
           void queryClient.invalidateQueries({ queryKey: ['crm-wa-chats', selectedOutlet] })
-          void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
+          void queryClient.invalidateQueries({ queryKey: [overviewQueryKey] })
         }
       )
       .on(
@@ -492,7 +509,7 @@ export function WhatsAppOutletPage() {
 
   const handleRefreshAll = useCallback(async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] }),
+      queryClient.invalidateQueries({ queryKey: [overviewQueryKey] }),
       selectedOutlet
         ? queryClient.invalidateQueries({ queryKey: ['crm-wa-chats', selectedOutlet] })
         : Promise.resolve(),
@@ -500,17 +517,23 @@ export function WhatsAppOutletPage() {
         ? queryClient.invalidateQueries({ queryKey: ['crm-wa-messages', selectedChatId] })
         : Promise.resolve(),
     ])
-    toast.success('Data WhatsApp Outlet diperbarui.')
-  }, [queryClient, selectedOutlet, selectedChatId])
+    toast.success(
+      isHolding ? 'Data WhatsApp Holding diperbarui.' : 'Data WhatsApp Outlet diperbarui.'
+    )
+  }, [queryClient, overviewQueryKey, isHolding, selectedOutlet, selectedChatId])
 
   const handleDisconnect = async () => {
     if (!selectedOutlet || !capabilities.can_disconnect) return
     setDisconnecting(true)
     try {
       await crmWhatsappService.disconnectSession(selectedOutlet)
-      toast.success(`Koneksi WhatsApp cabang ${selectedOutlet} berhasil diputuskan.`)
+      toast.success(
+        isHolding
+          ? 'Koneksi WhatsApp Holding (111) berhasil diputuskan.'
+          : `Koneksi WhatsApp cabang ${selectedOutlet} berhasil diputuskan.`
+      )
       setDisconnectConfirmOpen(false)
-      await queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
+      await queryClient.invalidateQueries({ queryKey: [overviewQueryKey] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memutuskan koneksi WhatsApp.')
     } finally {
@@ -593,8 +616,8 @@ export function WhatsAppOutletPage() {
   const localTzLabel = useMemo(() => getLocalTimezoneLabel(), [])
 
   const handleQrConnected = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['crm-wa-overview'] })
-  }, [queryClient])
+    void queryClient.invalidateQueries({ queryKey: [overviewQueryKey] })
+  }, [queryClient, overviewQueryKey])
 
   const connectedOutletCount = useMemo(
     () => outlets.filter((o) => o.status === 'CONNECTED').length,
@@ -614,7 +637,7 @@ export function WhatsAppOutletPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold text-[#3C3C32] dark:text-[#EBE6DF] flex items-center gap-2">
                 <MessageSquare className="h-5 w-5 text-[#889D35] dark:text-[#9BB33B]" />
-                CRM — WhatsApp Outlet
+                {isHolding ? 'CRM — WhatsApp Holding' : 'CRM — WhatsApp Outlet'}
               </h1>
               <Badge variant="outline" className={sessionMeta.badgeClass}>
                 <span className={`mr-1.5 h-2 w-2 rounded-full ${sessionMeta.dotClass}`} />
@@ -641,7 +664,9 @@ export function WhatsAppOutletPage() {
             <p className="text-xs text-[#6E6D61] dark:text-[#A6A095]">
               {activeOutletObj?.wa_phone
                 ? `Nomor tertaut: ${activeOutletObj.wa_phone}${activeOutletObj.wa_push_name ? ` (${activeOutletObj.wa_push_name})` : ''}`
-                : 'Kelola chat tamu 1-on-1 langsung di WHM App tanpa membuka WhatsApp Web di Chrome terpisah.'}
+                : isHolding
+                  ? 'Kelola WhatsApp resmi Holding (111) untuk verifikasi member baru dan komunikasi pusat.'
+                  : 'Kelola chat tamu 1-on-1 langsung di WHM App tanpa membuka WhatsApp Web di Chrome terpisah.'}
             </p>
           </div>
 
@@ -752,14 +777,16 @@ export function WhatsAppOutletPage() {
         )}
 
         {/* Disconnected Alert Banner for Role 19 */}
-        {activeOutletObj && activeOutletObj.status !== 'CONNECTED' && (
+            {activeOutletObj && activeOutletObj.status !== 'CONNECTED' && (
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-[#D2C0A7] dark:border-[#38382E] bg-[#F8F5F1] dark:bg-[#1E1E18] px-4 py-3 text-xs">
             <div className="flex items-center gap-2 text-[#5A594D] dark:text-[#A6A095]">
               <WifiOff className="h-4 w-4 text-rose-500 shrink-0" />
               <span>
                 {activeOutletObj.last_error
                   ? activeOutletObj.last_error
-                  : `Sesi WhatsApp cabang ${activeOutletObj.name_outlet} sedang terputus.`}
+                  : isHolding
+                    ? 'Sesi WhatsApp Holding (111) sedang terputus.'
+                    : `Sesi WhatsApp cabang ${activeOutletObj.name_outlet} sedang terputus.`}
                 {!capabilities.can_scan_qr &&
                   ' Hubungi Resepsionis Cabang (Role 19) untuk melakukan Scan QR ulang.'}
               </span>
@@ -1251,7 +1278,7 @@ export function WhatsAppOutletPage() {
         </div>
       </div>
 
-      {/* QR Pairing Modal (Role 19 ONLY) */}
+      {/* QR Pairing Modal (Role 19 for Outlet; Role 5, 8, 13, 18, 20 for Holding 111) */}
       {capabilities.can_scan_qr && selectedOutlet && (
         <WhatsAppQrDialog
           open={qrDialogOpen}
@@ -1259,10 +1286,11 @@ export function WhatsAppOutletPage() {
           kodeOutlet={selectedOutlet}
           nameOutlet={activeOutletObj?.name_outlet || selectedOutlet}
           onConnected={handleQrConnected}
+          isHolding={isHolding}
         />
       )}
 
-      {/* Disconnect Confirmation Dialog (Role 19 & Role 8 ONLY) */}
+      {/* Disconnect Confirmation Dialog */}
       <Dialog open={disconnectConfirmOpen} onOpenChange={setDisconnectConfirmOpen}>
         <DialogContent className="max-w-md bg-[#F8F5F1] dark:bg-[#22221B] border-[#D2C0A7] dark:border-[#38382E]">
           <DialogHeader>
@@ -1271,12 +1299,15 @@ export function WhatsAppOutletPage() {
               Putuskan Koneksi WhatsApp?
             </DialogTitle>
             <DialogDescription>
-              Anda akan mengeluarkan perangkat WhatsApp untuk cabang{' '}
+              Anda akan mengeluarkan perangkat WhatsApp untuk {isHolding ? 'unit' : 'cabang'}{' '}
               <strong>
                 [{selectedOutlet}] {activeOutletObj?.name_outlet}
               </strong>
-              . Untuk menghubungkan kembali nanti, Resepsionis Cabang (Role 19) wajib melakukan Scan
-              QR ulang.
+              . Untuk menghubungkan kembali nanti,{' '}
+              {isHolding
+                ? 'admin Holding (Role 5, 8, 13, 18, atau 20)'
+                : 'Resepsionis Cabang (Role 19)'}{' '}
+              wajib melakukan Scan QR ulang.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">

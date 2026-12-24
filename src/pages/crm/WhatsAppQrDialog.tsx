@@ -20,6 +20,7 @@ interface WhatsAppQrDialogProps {
   kodeOutlet: string
   nameOutlet: string
   onConnected: () => void
+  isHolding?: boolean
 }
 
 export function WhatsAppQrDialog({
@@ -28,6 +29,7 @@ export function WhatsAppQrDialog({
   kodeOutlet,
   nameOutlet,
   onConnected,
+  isHolding = false,
 }: WhatsAppQrDialogProps) {
   const [loading, setLoading] = useState(false)
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
@@ -112,7 +114,11 @@ export function WhatsAppQrDialog({
         if (res?.status === 'CONNECTED') {
           completedRef.current = true
           setConnectedSuccess(true)
-          toast.success(`WhatsApp cabang ${nameOutletRef.current} sudah terhubung.`)
+          toast.success(
+            isHolding
+              ? 'WhatsApp Holding sudah terhubung.'
+              : `WhatsApp cabang ${nameOutletRef.current} sudah terhubung.`
+          )
           onConnectedRef.current()
           onOpenChangeRef.current(false)
           return
@@ -191,7 +197,11 @@ export function WhatsAppQrDialog({
           if (row?.status === 'CONNECTED' && !completedRef.current) {
             completedRef.current = true
             setConnectedSuccess(true)
-            toast.success(`WhatsApp cabang ${nameOutletRef.current} berhasil terhubung!`)
+            toast.success(
+              isHolding
+                ? 'WhatsApp Holding berhasil terhubung!'
+                : `WhatsApp cabang ${nameOutletRef.current} berhasil terhubung!`
+            )
             onConnectedRef.current()
             setTimeout(() => onOpenChangeRef.current(false), 700)
           } else if (row?.status === 'DISCONNECTED' && row.last_error) {
@@ -221,10 +231,13 @@ export function WhatsAppQrDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[#3C3C32] dark:text-[#EBE6DF]">
             <QrCode className="h-5 w-5 text-[#889D35] dark:text-[#9BB33B]" />
-            Hubungkan WhatsApp Outlet
+            {isHolding ? 'Hubungkan WhatsApp Holding' : 'Hubungkan WhatsApp Outlet'}
           </DialogTitle>
           <DialogDescription className="text-[#6E6D61] dark:text-[#A6A095]">
-            Cabang: <strong className="text-[#3C3C32] dark:text-[#EBE6DF]">{kodeOutlet} — {nameOutlet}</strong>
+            {isHolding ? 'Unit' : 'Cabang'}:{' '}
+            <strong className="text-[#3C3C32] dark:text-[#EBE6DF]">
+              {kodeOutlet} — {nameOutlet}
+            </strong>
           </DialogDescription>
         </DialogHeader>
 
@@ -264,7 +277,7 @@ export function WhatsAppQrDialog({
                 <div className="rounded-lg bg-white p-2 shadow-sm border border-[#EAE3D7]">
                   <img
                     src={qrDataUrl}
-                    alt="QR Code WhatsApp Outlet"
+                    alt={isHolding ? 'QR Code WhatsApp Holding' : 'QR Code WhatsApp Outlet'}
                     className="h-60 w-60 object-contain"
                   />
                 </div>
@@ -273,7 +286,9 @@ export function WhatsAppQrDialog({
                     ? `Berlaku ${remainingSeconds} detik (otomatis diperbarui bila habis).`
                     : qrExpiresAt
                       ? 'Kode QR otomatis diperbarui bila belum dipindai.'
-                      : 'Pindai segera menggunakan HP WhatsApp resmi cabang.'}
+                      : isHolding
+                        ? 'Pindai segera menggunakan HP WhatsApp resmi Holding.'
+                        : 'Pindai segera menggunakan HP WhatsApp resmi cabang.'}
                 </p>
               </div>
             ) : (
@@ -287,13 +302,19 @@ export function WhatsAppQrDialog({
           <div className="rounded-lg border border-[#D2C0A7]/70 dark:border-[#38382E] bg-white/70 dark:bg-[#191914]/60 p-3 text-xs space-y-1.5 text-[#5A594D] dark:text-[#A6A095]">
             <div className="flex items-center gap-1.5 font-semibold text-[#3C3C32] dark:text-[#EBE6DF]">
               <Smartphone className="h-4 w-4 text-[#889D35]" />
-              Langkah Menghubungkan HP Cabang:
+              {isHolding ? 'Langkah Menghubungkan HP Holding:' : 'Langkah Menghubungkan HP Cabang:'}
             </div>
             <ol className="list-decimal list-inside space-y-1">
-              <li>Buka aplikasi <strong>WhatsApp</strong> pada HP resmi cabang.</li>
+              <li>
+                Buka aplikasi <strong>WhatsApp</strong> pada HP resmi{' '}
+                {isHolding ? 'Holding (111)' : 'cabang'}.
+              </li>
               <li>Ketuk menu <strong>⋮ / Pengaturan</strong> &rarr; <strong>Perangkat Tertaut</strong>.</li>
               <li>Ketuk <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke kode QR di atas.</li>
-              <li>Pastikan hanya nomor WhatsApp operasional cabang yang ditautkan.</li>
+              <li>
+                Pastikan hanya nomor WhatsApp operasional {isHolding ? 'Holding' : 'cabang'} yang
+                ditautkan.
+              </li>
             </ol>
           </div>
         </div>

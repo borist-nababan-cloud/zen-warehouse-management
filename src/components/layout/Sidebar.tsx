@@ -512,6 +512,13 @@ const crmGroup: NavGroup = {
       strictRoles: true
     },
     {
+      title: 'WhatsApp Holding',
+      path: '/crm/whatsapp-holding',
+      icon: Headphones,
+      roleIds: [5, 8, 13, 18, 20],
+      strictRoles: true
+    },
+    {
       title: 'Guest Rating Report',
       path: '/crm/guest-rating-report',
       icon: Star,

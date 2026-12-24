@@ -210,6 +210,14 @@ export const crmWhatsappService = {
     return data as CrmWaOverviewResponse
   },
 
+  async getHoldingOverview(): Promise<CrmWaOverviewResponse> {
+    const { data, error } = await supabase.rpc('get_crm_wa_holding_overview')
+    if (error) {
+      throw new Error(error.message || 'Gagal memuat ringkasan WhatsApp Holding.')
+    }
+    return data as CrmWaOverviewResponse
+  },
+
   async getChats(
     kodeOutlet: string,
     search = '',

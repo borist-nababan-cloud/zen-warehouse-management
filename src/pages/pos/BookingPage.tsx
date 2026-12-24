@@ -91,6 +91,40 @@ const STATUS_BADGE_CLASSES: Record<PosBookingStatus, string> = {
     'bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-900/40 dark:text-orange-200 dark:border-orange-700',
 }
 
+type BookingStatusTab = 'CONFIRMED' | 'CHECKED_IN' | 'COMPLETED' | 'CANCELLED_NO_SHOW'
+
+const BOOKING_STATUS_TABS: Array<{
+  id: BookingStatusTab
+  label: string
+  statuses: PosBookingStatus[]
+  badgeClass: string
+}> = [
+  {
+    id: 'CONFIRMED',
+    label: 'Terkonfirmasi',
+    statuses: ['CONFIRMED', 'PENDING_APPROVAL'],
+    badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
+  },
+  {
+    id: 'CHECKED_IN',
+    label: 'Sudah Datang',
+    statuses: ['CHECKED_IN'],
+    badgeClass: 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200',
+  },
+  {
+    id: 'COMPLETED',
+    label: 'Selesai',
+    statuses: ['COMPLETED'],
+    badgeClass: 'bg-stone-200 text-stone-800 dark:bg-stone-800 dark:text-stone-200',
+  },
+  {
+    id: 'CANCELLED_NO_SHOW',
+    label: 'Batal / Tidak Hadir',
+    statuses: ['CANCELLED', 'NO_SHOW'],
+    badgeClass: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200',
+  },
+]
+
 function formatTanggalIndo(dateStr: string): string {
   try {
     return format(parseISO(dateStr), 'EEEE, dd MMM yyyy', { locale: idLocale })
@@ -214,7 +248,7 @@ export function BookingPage() {
     return '101'
   })
   const [selectedDate, setSelectedDate] = useState<string>(todayWib)
-  const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [activeStatusTab, setActiveStatusTab] = useState<BookingStatusTab>('CONFIRMED')
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedSearch, setDebouncedSearch] = useState<string>('')
   const [activeMainTab, setActiveMainTab] = useState<'official' | 'requests'>('official')
@@ -287,12 +321,12 @@ export function BookingPage() {
   const effectiveOutlet: string | null = isOutletLocked ? user?.kode_outlet || null : selectedOutlet
 
   const bookingsQuery = useQuery({
-    queryKey: ['pos-bookings', userRole, effectiveOutlet, selectedDate, statusFilter, debouncedSearch],
+    queryKey: ['pos-bookings', userRole, effectiveOutlet, selectedDate, debouncedSearch],
     queryFn: () =>
       posBookingService.getBookings({
         kodeOutlet: effectiveOutlet,
         bookingDate: selectedDate,
-        status: statusFilter,
+        status: 'ALL',
         search: debouncedSearch,
       }),
     enabled: Boolean(user && effectiveOutlet && selectedDate),
@@ -399,6 +433,29 @@ export function BookingPage() {
   const data = bookingsQuery.data
   const summary = data?.summary
   const bookings = data?.bookings || []
+  const tabCounts = useMemo(() => {
+    const counts: Record<BookingStatusTab, number> = {
+      CONFIRMED: 0,
+      CHECKED_IN: 0,
+      COMPLETED: 0,
+      CANCELLED_NO_SHOW: 0,
+    }
+    for (const booking of bookings) {
+      const matchedTab = BOOKING_STATUS_TABS.find((tab) => tab.statuses.includes(booking.status))
+      if (matchedTab) {
+        counts[matchedTab.id] += 1
+      }
+    }
+    return counts
+  }, [bookings])
+  const activeTabMeta = useMemo(
+    () => BOOKING_STATUS_TABS.find((tab) => tab.id === activeStatusTab) || BOOKING_STATUS_TABS[0],
+    [activeStatusTab]
+  )
+  const filteredBookings = useMemo(
+    () => bookings.filter((booking) => activeTabMeta.statuses.includes(booking.status)),
+    [bookings, activeTabMeta]
+  )
   const serverCanManage =
     canManageBooking &&
     Boolean(effectiveOutlet) &&
@@ -470,7 +527,7 @@ export function BookingPage() {
 
   return (
     <DashboardLayout>
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         {/* Header Halaman */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
@@ -611,7 +668,7 @@ export function BookingPage() {
           <>
         {/* Filter Bar */}
         <Card className="border-zen-border bg-card">
-          <CardContent className="p-4">
+          <CardContent className="p-3">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
               {/* Pemilih Outlet */}
               <div className="md:col-span-3">
@@ -681,43 +738,8 @@ export function BookingPage() {
                 </div>
               </div>
 
-              {/* Filter Status */}
-              <div className="md:col-span-2">
-                <label className="text-xs font-medium text-muted-foreground block mb-1">
-                  Status
-                </label>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL" className="text-xs">
-                      Semua Status
-                    </SelectItem>
-                    <SelectItem value="CONFIRMED" className="text-xs">
-                      Terkonfirmasi
-                    </SelectItem>
-                    <SelectItem value="PENDING_APPROVAL" className="text-xs">
-                      Menunggu Persetujuan
-                    </SelectItem>
-                    <SelectItem value="CHECKED_IN" className="text-xs">
-                      Sudah Datang
-                    </SelectItem>
-                    <SelectItem value="COMPLETED" className="text-xs">
-                      Selesai
-                    </SelectItem>
-                    <SelectItem value="CANCELLED" className="text-xs">
-                      Dibatalkan
-                    </SelectItem>
-                    <SelectItem value="NO_SHOW" className="text-xs">
-                      Tidak Hadir
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
               {/* Pencarian */}
-              <div className="md:col-span-3">
+              <div className="md:col-span-5">
                 <label className="text-xs font-medium text-muted-foreground block mb-1">
                   Cari Booking / Tamu / WA / Terapis
                 </label>
@@ -736,48 +758,87 @@ export function BookingPage() {
           </CardContent>
         </Card>
 
-        {/* Kartu Ringkasan */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {/* Kartu Ringkasan (Total 1 Hari Penuh - Kompak) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <Card className="border-zen-border bg-card">
-            <CardContent className="p-3.5">
-              <p className="text-xs text-muted-foreground">Total Booking</p>
-              <p className="text-2xl font-bold text-zen-charcoal mt-0.5">
+            <CardContent className="px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-muted-foreground leading-tight">
+                Total Booking
+              </p>
+              <p className="text-lg font-bold text-zen-charcoal tabular-nums">
                 {summary?.total_bookings ?? 0}
               </p>
             </CardContent>
           </Card>
           <Card className="border-zen-border bg-card">
-            <CardContent className="p-3.5">
-              <p className="text-xs text-muted-foreground">Total Tamu</p>
-              <p className="text-2xl font-bold text-zen-moss mt-0.5">
+            <CardContent className="px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-muted-foreground leading-tight">
+                Total Tamu
+              </p>
+              <p className="text-lg font-bold text-zen-moss tabular-nums">
                 {summary?.total_guests ?? 0}
               </p>
             </CardContent>
           </Card>
           <Card className="border-zen-border bg-card">
-            <CardContent className="p-3.5">
-              <p className="text-xs text-muted-foreground">Tamu RF (Refleksi)</p>
-              <p className="text-2xl font-bold text-sky-600 dark:text-sky-400 mt-0.5">
+            <CardContent className="px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-muted-foreground leading-tight">
+                Tamu RF (Refleksi)
+              </p>
+              <p className="text-lg font-bold text-sky-600 dark:text-sky-400 tabular-nums">
                 {summary?.rf_guests ?? 0}
               </p>
             </CardContent>
           </Card>
           <Card className="border-zen-border bg-card">
-            <CardContent className="p-3.5">
-              <p className="text-xs text-muted-foreground">Tamu BM (Body)</p>
-              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+            <CardContent className="px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-muted-foreground leading-tight">
+                Tamu BM (Body)
+              </p>
+              <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                 {summary?.bm_guests ?? 0}
               </p>
             </CardContent>
           </Card>
           <Card className="border-zen-border bg-card col-span-2 sm:col-span-1">
-            <CardContent className="p-3.5">
-              <p className="text-xs text-muted-foreground">Belum Assign Terapis</p>
-              <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+            <CardContent className="px-3 py-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-muted-foreground leading-tight">
+                Belum Assign Terapis
+              </p>
+              <p className="text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                 {summary?.unassigned_guests ?? 0}
               </p>
             </CardContent>
           </Card>
+        </div>
+
+        {/* Sub-Tab Status Booking */}
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-zen-border bg-card p-1">
+          {BOOKING_STATUS_TABS.map((tab) => {
+            const isActive = activeStatusTab === tab.id
+            const count = tabCounts[tab.id]
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveStatusTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  isActive
+                    ? 'bg-zen-matcha text-white shadow-xs'
+                    : 'text-zen-charcoal/75 hover:text-zen-charcoal hover:bg-muted/60'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+                    isActive ? 'bg-white/20 text-white' : tab.badgeClass
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            )
+          })}
         </div>
 
         {/* Daftar Booking */}
@@ -798,23 +859,40 @@ export function BookingPage() {
               </span>
             </CardContent>
           </Card>
-        ) : bookings.length === 0 ? (
+        ) : filteredBookings.length === 0 ? (
           <Card className="border-zen-border">
-            <CardContent className="p-10 text-center space-y-2">
+            <CardContent className="p-8 text-center space-y-2">
               <CalendarCheck className="h-10 w-10 text-muted-foreground/50 mx-auto" />
-              <p className="text-sm font-medium text-zen-charcoal">
-                Belum ada data booking pada tanggal {formatTanggalIndo(selectedDate)}.
-              </p>
-              {serverCanManage && (
-                <p className="text-xs text-muted-foreground">
-                  Klik tombol &quot;Tambah Booking&quot; untuk mencatat reservasi tamu.
-                </p>
+              {bookings.length === 0 ? (
+                <>
+                  <p className="text-sm font-medium text-zen-charcoal">
+                    Belum ada data booking pada tanggal {formatTanggalIndo(selectedDate)}.
+                  </p>
+                  {serverCanManage && (
+                    <p className="text-xs text-muted-foreground">
+                      Klik tombol &quot;Tambah Booking&quot; untuk mencatat reservasi tamu.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-zen-charcoal">
+                    Tidak ada booking pada tab &quot;{activeTabMeta.label}&quot; untuk tanggal{' '}
+                    {formatTanggalIndo(selectedDate)}.
+                  </p>
+                  {debouncedSearch && (
+                    <p className="text-xs text-muted-foreground">
+                      Cek tab lain yang menampilkan angka badge lebih dari 0 untuk melihat hasil
+                      pencarian &quot;{debouncedSearch}&quot;.
+                    </p>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-4">
-            {bookings.map((booking) => {
+            {filteredBookings.map((booking) => {
               const isLockedStatus =
                 booking.status === 'COMPLETED' || booking.status === 'CANCELLED'
               return (
